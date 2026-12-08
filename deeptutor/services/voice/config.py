@@ -84,6 +84,9 @@ class STTConfig:
     extra_headers: dict[str, str] = field(default_factory=dict)
     language: str | None = None
     request_timeout: int = 120
+    # Some local endpoints (Ollama's /v1/audio/transcriptions) decode WAV only.
+    # The adapter converts browser WebM/Opus and uploaded MP3/M4A first.
+    requires_wav: bool = False
 
 
 __all__ = [

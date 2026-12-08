@@ -1,0 +1,27 @@
+services:
+  sensevoice:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: deeptutor-sensevoice:latest
+    container_name: deeptutor-sensevoice
+    restart: unless-stopped
+    ports:
+      # Bind to loopback only: DeepTutor runs on the same host.
+      - "127.0.0.1:8002:8000"
+    environment:
+      SENSEVOICE_DEVICE: cpu
+      SENSEVOICE_THREADS: "8"
+      MAX_UPLOAD_MB: "50"
+      LOG_LEVEL: INFO
+    cpus: 8.0
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s

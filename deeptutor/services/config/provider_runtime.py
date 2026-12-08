@@ -329,6 +329,9 @@ class VoiceProviderSpec:
     default_voice: str = ""  # TTS only
     request_style: str = STT_MULTIPART  # STT only
     is_local: bool = False
+    # STT only: normalize uploads to 16 kHz mono WAV before posting. Ollama's
+    # /v1/audio/transcriptions rejects WebM/Opus and MP3 otherwise.
+    requires_wav: bool = False
 
 
 # Voice providers either use the shared OpenAI-compatible adapter or a native
@@ -412,6 +415,13 @@ TTS_PROVIDERS: dict[str, VoiceProviderSpec] = {
         default_model="",
         is_local=True,
     ),
+    "ollama": VoiceProviderSpec(
+        label="Ollama (local)",
+        default_api_base="http://localhost:11434/v1",
+        default_model="lfm3-audio:2b-q8_0",
+        default_voice="female-chinese",
+        is_local=True,
+    ),
     "custom": VoiceProviderSpec(
         label="OpenAI Compatible",
         default_api_base="",
@@ -489,6 +499,21 @@ STT_PROVIDERS: dict[str, VoiceProviderSpec] = {
         default_model="",
         is_local=True,
     ),
+    "ollama": VoiceProviderSpec(
+        label="Ollama (local)",
+        default_api_base="http://localhost:11434/v1",
+        default_model="lfm3-audio:2b-q8_0",
+        is_local=True,
+        requires_wav=True,
+    ),
+    # SenseVoiceSmall is normally served from the Docker image under
+    # docker/sensevoice, which exposes OpenAI-compatible transcription on 8002.
+    "sensevoice": VoiceProviderSpec(
+        label="SenseVoice (local Docker)",
+        default_api_base="http://localhost:8002/v1",
+        default_model="SenseVoiceSmall",
+        is_local=True,
+    ),
     "custom": VoiceProviderSpec(
         label="OpenAI Compatible",
         default_api_base="",
@@ -505,6 +530,7 @@ VOICE_PROVIDER_ALIASES = {
     "azure": "azure_openai",
     "aoai": "azure_openai",
     "openai_compatible": "custom",
+    "funasr": "sensevoice",
     "lmstudio": "vllm",
     "voxtral": "mistral",
     "x_ai": "xai",
@@ -1382,6 +1408,7 @@ def resolve_stt_runtime_config(
         api_version=_as_str((profile or {}).get("api_version")) or None,
         extra_headers=_to_headers((profile or {}).get("extra_headers")),
         language=_as_str((model or {}).get("language")) or None,
+        requires_wav=spec.requires_wav,
     )
 
 

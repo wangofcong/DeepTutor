@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx
 
+from deeptutor.services.voice.audio import normalize_wav
 from deeptutor.services.voice.base import (
     BaseSTTAdapter,
     BaseTTSAdapter,
@@ -315,6 +316,10 @@ class OpenAICompatSTTAdapter(BaseSTTAdapter):
             raise VoiceProviderError("No endpoint URL configured for STT.")
         if not audio:
             raise VoiceProviderError("No audio data to transcribe.")
+        if config.requires_wav:
+            audio = await normalize_wav(audio)
+            filename = "audio.wav"
+            content_type = "audio/wav"
         url = join_audio_path(config.base_url, "audio/transcriptions")
         auth = build_auth_headers(config.auth_style, config.api_key)
 
@@ -353,6 +358,10 @@ class OpenAICompatSTTAdapter(BaseSTTAdapter):
             )
         if not audio:
             raise VoiceProviderError("No audio data to transcribe.")
+        if config.requires_wav:
+            audio = await normalize_wav(audio)
+            filename = "audio.wav"
+            content_type = "audio/wav"
         url = join_audio_path(config.base_url, "audio/transcriptions")
         auth = build_auth_headers(config.auth_style, config.api_key)
         try:

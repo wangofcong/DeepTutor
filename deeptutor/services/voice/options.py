@@ -47,6 +47,37 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
                 instructions=True,
             )
         ], "https://mimo.mi.com/docs/zh-CN/quick-start/usage-guide/audio/speech-synthesis-v2.5"
+    if provider == "ollama":
+        voices = choices(
+            [
+                "default",
+                "female-chinese",
+                "male-chinese",
+                "female-american-english",
+                "male-american-english",
+                "female-british-english",
+                "male-british-english",
+                "female-japanese",
+                "male-japanese",
+                "female-korean",
+                "male-korean",
+                "female-french",
+                "male-french",
+                "female-german",
+                "male-german",
+                "female-spanish",
+                "male-spanish",
+            ]
+        )
+        return [
+            preset(model, formats=["wav"], voices=voices)
+            for model in [
+                "lfm3-audio:2b-q8_0",
+                "lfm3-audio:2b-q4_K_M",
+                "lfm3-omni:2b-q8_0",
+                "lfm3-omni:2b-q4_K_M",
+            ]
+        ], "https://ollama.com/library/lfm3-audio"
     if provider == "minimax":
         return [
             preset(
@@ -244,6 +275,12 @@ def voice_options(provider: str, service: str) -> dict:
             )
         elif provider == "mistral":
             fallback = preset("", formats=["mp3", "wav", "pcm", "flac", "opus"])
+        elif provider == "ollama":
+            fallback = preset(
+                "",
+                formats=["wav"],
+                voices=deepcopy(models[0]["voices"]) if models else [],
+            )
     else:
         ids = {
             "openai": ["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"],
@@ -255,19 +292,29 @@ def voice_options(provider: str, service: str) -> dict:
             "volcengine_speech": ["bigmodel"],
             "mistral": ["voxtral-mini-latest", "voxtral-small-latest"],
             "xai": ["grok-voice-transcribe-2.0"],
+            "ollama": [
+                "lfm3-audio:2b-q8_0",
+                "lfm3-audio:2b-q4_K_M",
+                "lfm3-omni:2b-q8_0",
+                "lfm3-omni:2b-q4_K_M",
+            ],
+            # Served by docker/sensevoice in this repository.
+            "sensevoice": ["SenseVoiceSmall"],
         }.get(provider, [])
         languages = VOLC_LANGUAGES if provider == "volcengine_speech" else ISO_LANGUAGES
         if provider == "siliconflow":
             languages = choices(["zh", "en", "ja", "ko", "yue"])
         if provider == "dashscope":
             languages = choices(["zh", "en"])
+        if provider == "sensevoice":
+            languages = choices(["auto", "zh", "en", "yue", "ja", "ko"])
         models = [preset(m, languages=languages) for m in ids]
         fallback = preset("", languages=languages)
-        docs = (
-            "https://www.volcengine.com/docs/6561/2608628"
-            if provider == "volcengine_speech"
-            else ""
-        )
+        docs = {
+            "volcengine_speech": "https://www.volcengine.com/docs/6561/2608628",
+            "ollama": "https://ollama.com/library/lfm3-audio",
+            "sensevoice": "https://github.com/FunAudioLLM/SenseVoice",
+        }.get(provider, "")
     return {"models": models, "fallback": fallback, "docs_url": docs}
 
 
