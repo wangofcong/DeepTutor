@@ -21,7 +21,7 @@ export const SETTINGS_PAGE_GROUPS: { label: string; keys: string[] }[] = [
   },
   {
     label: 'Features & integrations',
-    keys: ['tools', 'capabilities', 'agent-claude-code', 'knowledge'],
+    keys: ['tools', 'capabilities', 'agent-claude-code', 'knowledge', 'weread'],
   },
   {
     label: 'System',

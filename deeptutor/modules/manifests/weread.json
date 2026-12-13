@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "id": "weread",
+  "distribution": "deeptutor-weread",
+  "requires": [
+    "reading",
+    "knowledge",
+    "notebook",
+    "mastery"
+  ],
+  "optional": [],
+  "paths": [
+    "deeptutor/weread",
+    "deeptutor/capabilities/weread",
+    "deeptutor/api/routers/weread.py"
+  ],
+  "capabilities": {},
+  "loops": {
+    "weread": {
+      "class_path": "deeptutor.capabilities.weread.capability:WereadCapability"
+    }
+  },
+  "tools": {
+    "weread_shelf": {
+      "class_path": "deeptutor.capabilities.weread.tools:WereadShelfTool",
+      "order": 93
+    },
+    "weread_book_overview": {
+      "class_path": "deeptutor.capabilities.weread.tools:WereadBookOverviewTool",
+      "order": 94
+    },
+    "weread_search_notes": {
+      "class_path": "deeptutor.capabilities.weread.tools:WereadSearchNotesTool",
+      "order": 95
+    },
+    "weread_recent_selections": {
+      "class_path": "deeptutor.capabilities.weread.tools:WereadRecentSelectionsTool",
+      "order": 96
+    },
+    "weread_book_kb_overview": {
+      "class_path": "deeptutor.capabilities.weread.tools:WereadBookKbOverviewTool",
+      "order": 97
+    }
+  },
+  "routes": [
+    {
+      "reference": "deeptutor.api.routers.weread:router",
+      "options": {
+        "prefix": "/api/weread",
+        "tags": [
+          "weread"
+        ]
+      },
+      "auth": "learning",
+      "order": 660
+    }
+  ],
+  "commands": [],
+  "navigation": [],
+  "services": [
+    {
+      "id": "weread_sync",
+      "start": "deeptutor.weread.module_service:start_sync",
+      "stop": "deeptutor.weread.module_service:stop_sync"
+    }
+  ],
+  "requirements": [
+    "playwright"
+  ],
+  "executables": [],
+  "entry_points": {
+    "deeptutor.reading_sources": {
+      "weread": "deeptutor.weread.provider:WereadSourceProvider"
+    }
+  }
+}

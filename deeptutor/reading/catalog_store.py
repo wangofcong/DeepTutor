@@ -91,6 +91,7 @@ class ReadingCatalogStore:
                     source_url TEXT NOT NULL DEFAULT '',
                     mime TEXT NOT NULL DEFAULT '',
                     render_mode TEXT NOT NULL DEFAULT 'text',
+                    content_mode TEXT NOT NULL DEFAULT 'text',
                     cover_url TEXT NOT NULL DEFAULT '',
                     duration_seconds REAL NOT NULL DEFAULT 0,
                     status TEXT NOT NULL DEFAULT 'queued',
@@ -176,6 +177,11 @@ class ReadingCatalogStore:
                     "ALTER TABLE reading_materials "
                     "ADD COLUMN duration_seconds REAL NOT NULL DEFAULT 0"
                 )
+            if "content_mode" not in columns:
+                conn.execute(
+                    "ALTER TABLE reading_materials "
+                    "ADD COLUMN content_mode TEXT NOT NULL DEFAULT 'text'"
+                )
             collection_columns = {
                 str(row["name"])
                 for row in conn.execute("PRAGMA table_info(reading_workspaces)").fetchall()
@@ -227,6 +233,7 @@ class ReadingCatalogStore:
                     source_url TEXT NOT NULL DEFAULT '',
                     mime TEXT NOT NULL DEFAULT '',
                     render_mode TEXT NOT NULL DEFAULT 'text',
+                    content_mode TEXT NOT NULL DEFAULT 'text',
                     cover_url TEXT NOT NULL DEFAULT '',
                     duration_seconds REAL NOT NULL DEFAULT 0,
                     status TEXT NOT NULL DEFAULT 'queued',
@@ -272,6 +279,7 @@ class ReadingCatalogStore:
         source_url: str = "",
         mime: str = "",
         render_mode: str = "text",
+        content_mode: str = "text",
         cover_url: str = "",
         duration_seconds: float = 0.0,
         status: IngestionStatus | str = IngestionStatus.QUEUED,
@@ -298,14 +306,15 @@ class ReadingCatalogStore:
                 """
                 INSERT INTO reading_materials (
                     material_id, content_id, filename, title, source_kind, source_url,
-                    mime, render_mode, cover_url, status, progress, error_code,
-                    error_detail, duration_seconds, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    mime, render_mode, content_mode, cover_url, status, progress,
+                    error_code, error_detail, duration_seconds, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(material_id) DO UPDATE SET
                     content_id = excluded.content_id,
                     filename = excluded.filename, title = excluded.title,
                     source_kind = excluded.source_kind, source_url = excluded.source_url,
                     mime = excluded.mime, render_mode = excluded.render_mode,
+                    content_mode = excluded.content_mode,
                     cover_url = CASE WHEN excluded.cover_url <> '' THEN excluded.cover_url
                                      ELSE reading_materials.cover_url END,
                     duration_seconds = CASE WHEN excluded.duration_seconds > 0
@@ -324,6 +333,7 @@ class ReadingCatalogStore:
                     source_url.strip()[:4096],
                     mime.strip()[:255],
                     render_mode.strip()[:32] or "text",
+                    content_mode.strip()[:32] or "text",
                     cover_url.strip()[:4096],
                     status_value,
                     resolved_progress,
@@ -1024,6 +1034,7 @@ class ReadingCatalogStore:
             source_url=row["source_url"],
             mime=row["mime"],
             render_mode=row["render_mode"],
+            content_mode=row["content_mode"] if "content_mode" in row.keys() else "text",
             cover_url=row["cover_url"],
             duration_seconds=float(row["duration_seconds"]),
             status=IngestionStatus(row["status"]),

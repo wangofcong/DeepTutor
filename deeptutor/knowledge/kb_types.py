@@ -98,6 +98,22 @@ MARGINNOTE4_KB_TYPE = "marginnote4"
 # DeepTutor stores only its URL and ZIM name.
 KIWIX_KB_TYPE = "kiwix"
 
+# An account-level WeRead pointer: a connected KB (``account_id``) whose data
+# lives in the owner-private ``weread.sqlite3``. No index and nothing to
+# retrieve — the WeRead capability navigates the live shelf/TOC/notes through
+# its own tools. See ``deeptutor/weread``.
+WEREAD_KB_TYPE = "weread"
+
+# A per-book WeRead knowledge base: a *locally generated*, system-managed KB
+# (one account + one book = one ``weread_book`` KB) built only from user
+# highlights, thoughts, DeepTutor discussions/notes and book metadata — never
+# from chapter text. It owns a DeepTutor-managed ``raw/`` tree under
+# ``data/knowledge_bases`` and participates in the standard index pipeline, so
+# it is NOT a connected kind and the ``rag`` tool can retrieve from it. Only the
+# WeRead service may write it: the upload API must reject user files
+# (``generated_kb_read_only``). See ``deeptutor/weread/book_kb.py``.
+WEREAD_BOOK_KB_TYPE = "weread_book"
+
 # Every pointer/connected KB type. Membership here is what makes the manager
 # skip the index pipeline, the orphan prune and the embedding reconcile.
 CONNECTED_KB_TYPES = frozenset(
@@ -110,6 +126,7 @@ CONNECTED_KB_TYPES = frozenset(
         WEKNORA_KB_TYPE,
         MARGINNOTE4_KB_TYPE,
         KIWIX_KB_TYPE,
+        WEREAD_KB_TYPE,
     }
 )
 
@@ -120,7 +137,24 @@ CONNECTED_KB_TYPES = frozenset(
 # mounts an index built elsewhere, while ``lightrag_server`` and ``ima`` offload
 # retrieval over HTTP — so "connected" must never be used as a synonym for
 # "unsearchable" (it once cost Book generation every one of those sources).
-NON_RETRIEVABLE_KB_TYPES = frozenset({OBSIDIAN_KB_TYPE, SUBAGENT_KB_TYPE, MARGINNOTE4_KB_TYPE})
+NON_RETRIEVABLE_KB_TYPES = frozenset(
+    {OBSIDIAN_KB_TYPE, SUBAGENT_KB_TYPE, MARGINNOTE4_KB_TYPE, WEREAD_KB_TYPE}
+)
+
+
+# Locally generated KB kinds that are writable only by their owning service.
+# The document-upload API and ``add_documents`` must reject these so a user
+# cannot stuff arbitrary files (or a whole book) into a generated KB.
+GENERATED_KB_TYPES = frozenset({WEREAD_BOOK_KB_TYPE})
+
+
+def is_generated_kb(entry: Any) -> bool:
+    """True for locally generated, system-managed KB kinds (e.g. ``weread_book``).
+
+    A generated KB owns a ``raw/`` tree DeepTutor fills from user activity, so
+    ordinary raw-file uploads must be refused (``generated_kb_read_only``).
+    """
+    return isinstance(entry, dict) and entry.get("type") in GENERATED_KB_TYPES
 
 
 def is_connected_kb(entry: Any) -> bool:
@@ -171,9 +205,13 @@ __all__ = [
     "WEKNORA_KB_TYPE",
     "MARGINNOTE4_KB_TYPE",
     "KIWIX_KB_TYPE",
+    "WEREAD_KB_TYPE",
+    "WEREAD_BOOK_KB_TYPE",
     "CONNECTED_KB_TYPES",
     "NON_RETRIEVABLE_KB_TYPES",
+    "GENERATED_KB_TYPES",
     "is_connected_kb",
+    "is_generated_kb",
     "supports_local_raw_files",
     "supports_rag_retrieval",
     "external_root_of",

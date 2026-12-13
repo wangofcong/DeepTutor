@@ -172,10 +172,16 @@ const Multimodal = dynamic(
   { loading },
 );
 
+const Weread = dynamic(
+  () => import("@/features/settings/sections/WereadSettingsSection"),
+  { loading },
+);
+
 const PAGES: Record<string, React.ComponentType> = {
   "data-migration": DataMigration,
   voice: Voice,
   multimodal: Multimodal,
+  weread: Weread,
   archive: Archive,
   general: General,
   status: Status,

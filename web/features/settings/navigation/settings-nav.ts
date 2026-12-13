@@ -267,6 +267,14 @@ const CHAT_CHILDREN: SettingsLeaf[] = [
     tile: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
     adminOnly: true,
   },
+  {
+    key: "weread",
+    href: "/settings/weread",
+    label: "WeRead",
+    blurb: "WeChat Reading highlights and quoted passages.",
+    icon: Library,
+    tile: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
+  },
 ];
 
 const AGENT_CHILDREN: SettingsLeaf[] = [

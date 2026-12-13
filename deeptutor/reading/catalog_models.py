@@ -20,6 +20,9 @@ class SourceKind(str, Enum):
     YOUTUBE = "youtube"
     BILIBILI = "bilibili"
     AUDIO = "audio"
+    # WeRead books: selection-only materials with outline + user-selected
+    # passages, never chapter text. See deeptutor/weread.
+    WEREAD = "weread"
 
 
 class IngestionStatus(str, Enum):
@@ -39,6 +42,9 @@ class MaterialRecord:
     source_url: str = ""
     mime: str = ""
     render_mode: str = "text"
+    # For WeRead selections: "user_selection" (outline + user-selected passages
+    # only). Ordinary ingested materials stay "text".
+    content_mode: str = "text"
     cover_url: str = ""
     duration_seconds: float = 0.0
     status: IngestionStatus = IngestionStatus.QUEUED
@@ -59,6 +65,7 @@ class MaterialRecord:
             "source_url": self.source_url,
             "mime": self.mime,
             "render_mode": self.render_mode,
+            "content_mode": self.content_mode,
             "cover_url": self.cover_url,
             "duration_seconds": self.duration_seconds,
             "status": self.status.value,

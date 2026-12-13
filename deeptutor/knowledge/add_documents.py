@@ -15,6 +15,7 @@ import shutil
 import sys
 from typing import TYPE_CHECKING, Any, List, Optional
 
+from deeptutor.knowledge.kb_types import is_generated_kb
 from deeptutor.knowledge.staging import content_hash, stage_source
 from deeptutor.services.config import resolve_llm_runtime_config
 from deeptutor.services.file_io import atomic_write_json, atomic_write_text
@@ -1000,6 +1001,14 @@ async def add_documents(
     from deeptutor.knowledge.manager import KnowledgeBaseManager
 
     manager = KnowledgeBaseManager(base_dir=base_dir)
+    # Generated KBs (e.g. weread_book) are writable only by their owning
+    # service; reject manual uploads here too, not just at the API layer.
+    kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
+    if is_generated_kb(kb_entry):
+        raise ValueError(
+            f"Knowledge base '{kb_name}' is generated and read-only for manual "
+            "uploads (generated_kb_read_only)"
+        )
     published_count = 0
     try:
         manager.update_kb_status(

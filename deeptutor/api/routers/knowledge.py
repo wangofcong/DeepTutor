@@ -50,7 +50,12 @@ from deeptutor.knowledge.add_documents import (
     remove_raw_document,
 )
 from deeptutor.knowledge.initializer import KnowledgeBaseInitializer
-from deeptutor.knowledge.kb_types import IMA_KB_TYPE, is_connected_kb, supports_local_raw_files
+from deeptutor.knowledge.kb_types import (
+    IMA_KB_TYPE,
+    is_connected_kb,
+    is_generated_kb,
+    supports_local_raw_files,
+)
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
@@ -986,8 +991,27 @@ def _assert_not_connected_kb(kb_name: str, kb_entry: dict) -> None:
         )
 
 
+def _assert_not_generated_kb(kb_name: str, kb_entry: dict) -> None:
+    """Block user file operations on locally generated, system-managed KBs.
+
+    A generated KB (e.g. ``weread_book``) owns a ``raw/`` tree DeepTutor fills
+    from user activity — highlights, thoughts, discussions, notes. The user
+    must not upload arbitrary files (or a whole book) into it.
+    """
+    if is_generated_kb(kb_entry):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Knowledge base '{kb_name}' is a locally generated, system-managed "
+                "knowledge base and is read-only for manual file operations "
+                "(generated_kb_read_only)."
+            ),
+        )
+
+
 def _assert_kb_writable_or_409(kb_name: str, kb_entry: dict) -> None:
     _assert_not_connected_kb(kb_name, kb_entry)
+    _assert_not_generated_kb(kb_name, kb_entry)
     if bool(kb_entry.get("needs_reindex", False)):
         raise HTTPException(
             status_code=409,

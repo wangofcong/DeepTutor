@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BookOpen,
   Check,
   Library,
   Link2,
@@ -22,6 +23,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { WatchingBrowser } from "@/components/watching/WatchingBrowser";
+import { WereadSelectionComposer } from "@/features/weread/WereadSelectionComposer";
 import { getSupportedFormats, uploadMaterial } from "@/lib/reading-api";
 import {
   addReadingWorkspaceMaterial,
@@ -89,6 +91,7 @@ export function AddMaterialsDialog({
   const [error, setError] = useState("");
   const [showPicker, setShowPicker] = useState(false);
   const [showInvidious, setShowInvidious] = useState(false);
+  const [showWeread, setShowWeread] = useState(false);
   // The reader's single-file ceiling, as the server reports it. Unknown until
   // it loads (or if it fails), in which case the server's own 413 still applies.
   const [maxBytes, setMaxBytes] = useState<number | null>(null);
@@ -540,6 +543,18 @@ export function AddMaterialsDialog({
           {showPicker && (
             <LibraryPicker onPick={pickLibrary} selectedIds={selectedLibraryIds} />
           )}
+
+          <button
+            type="button"
+            aria-expanded={showWeread}
+            onClick={() => setShowWeread((current) => !current)}
+            className="mt-3 flex w-full items-center gap-2 border-t border-[var(--border)] pt-3.5 text-[11.5px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+          >
+            <BookOpen size={13} />
+            {t("Quote a passage from WeRead")}
+            <span className="ml-auto">{showWeread ? "−" : "›"}</span>
+          </button>
+          {showWeread && <WereadSelectionComposer />}
 
           {error && (
             <p className="mt-3 text-[11px] text-[var(--destructive)]">
