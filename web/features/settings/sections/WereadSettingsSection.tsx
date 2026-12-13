@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { WereadAccountCard } from "@/features/weread/WereadAccountCard";
 import { WereadShelfPanel } from "@/features/weread/WereadShelfPanel";
+import { WereadRecentSelections } from "@/features/weread/WereadRecentSelections";
 import { WereadSelectionComposer } from "@/features/weread/WereadSelectionComposer";
 import { SettingsPageHeader } from "@/components/settings/shared";
 
@@ -27,6 +28,7 @@ export default function WereadSettingsPage() {
       <div className="mt-5 space-y-5">
         <WereadAccountCard />
         <WereadShelfPanel />
+        <WereadRecentSelections />
         <WereadSelectionComposer />
       </div>
     </div>

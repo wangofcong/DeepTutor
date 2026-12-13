@@ -37,7 +37,15 @@ BOOK_KB_ID_KEY = "weread_book_kb_id"
 
 
 def resolve_selection_ids(context: UnifiedContext) -> list[str]:
+    """Selection ids attached to the turn, from metadata or capability config.
+
+    ``config`` is the capability channel the browser uses for per-turn options
+    (it is forwarded as ``context.config_overrides`` by the turn executor), so
+    a one-click "discuss this passage" rides either key.
+    """
     raw = (context.metadata or {}).get(SELECTION_IDS_KEY)
+    if not raw:
+        raw = (context.config_overrides or {}).get(SELECTION_IDS_KEY)
     if isinstance(raw, list):
         return [str(x) for x in raw]
     if isinstance(raw, str) and raw.strip():

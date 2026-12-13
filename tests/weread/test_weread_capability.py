@@ -105,7 +105,26 @@ def test_capability():
         reset_current_user(tok)
 
 
+def test_config_channel_activation() -> None:
+    """M2-3: a turn's ``config`` carries weread_selection_ids (the browser's
+    one-click "discuss this passage" hand-off), and it seeds the quote."""
+    _seed()
+    tok = set_current_user(USER)
+    try:
+        cap = WereadCapability()
+        ctx = UnifiedContext(
+            config_overrides={SELECTION_IDS_KEY: ["sel_1"]}
+        )
+        assert cap.is_active(ctx) is True
+        seed = cap.pre_loop_seed(ctx)
+        assert "The Design Book" in seed
+        assert "Simplicity is the ultimate sophistication." in seed
+    finally:
+        reset_current_user(tok)
+
+
 if __name__ == "__main__":
     test_capability()
+    test_config_channel_activation()
     print("ALL WEREAD CAPABILITY TESTS PASS")
     acs_mod.WereadAccountStore.__init__ = _ORIG_INIT

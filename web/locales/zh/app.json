@@ -6944,5 +6944,12 @@
   "Quote it": "引用",
   "Remove quote reference": "移除引用",
   "Connect your WeChat Reading account to quote your highlights and discuss them with DeepTutor.": "连接微信读书账号，引用划线并与 DeepTutor 讨论。",
-  "Quote a passage from WeRead": "从微信读书引用一段"
+  "Quote a passage from WeRead": "从微信读书引用一段",
+  "Recent selections": "最近划线",
+  "Your recent highlighted passages. Click one to discuss it with DeepTutor.": "你最近的划线片段。点击一条即可与 DeepTutor 讨论。",
+  "Loading your highlighted passages…": "正在加载你的划线…",
+  "No highlighted passages yet. Quote one from the shelf or from WeRead.": "还没有划线。从书架引用一段，或直接在微信读书中划线。",
+  "Discuss this passage": "讨论这段",
+  "Filter by book": "按书筛选",
+  "Help me understand this highlighted passage.": "帮我理解这段划线。"
 }

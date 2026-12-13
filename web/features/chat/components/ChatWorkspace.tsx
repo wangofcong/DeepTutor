@@ -108,7 +108,10 @@ import { useContextBudget } from "@/hooks/useContextBudget";
 import { useMeasuredHeight } from "@/hooks/useMeasuredHeight";
 import { useSessionThreads } from "@/hooks/useSessionThreads";
 import { useSetupSync } from "@/hooks/useSetupSync";
-import { consumePendingPrompt } from "@/lib/pending-prompt";
+import {
+  consumePendingPrompt,
+  consumePendingWereadTurn,
+} from "@/lib/pending-prompt";
 import {
   deleteSession,
   fetchSessionAskHint,
@@ -652,6 +655,10 @@ export default function ChatWorkspace() {
   const handlePrefillComposer = useCallback((text: string) => {
     prefillInputRef.current?.(text);
   }, []);
+  // A WeRead passage handed off from the settings page ("discuss this
+  // passage"). The selection id rides the next turn's config so the weread
+  // capability seeds the quoted passage; one-shot, cleared on first send.
+  const pendingWereadSelectionRef = useRef<string | null>(null);
 
   // A message handed over by another page (Settings' "set up with DeepTutor"
   // button). Prefilled rather than sent: the user reads what will be asked and
@@ -678,6 +685,38 @@ export default function ChatWorkspace() {
     timer = setTimeout(attempt, 0);
     return () => clearTimeout(timer);
   }, [handlePrefillComposer]);
+
+  // A WeRead passage handed off from the settings page ("discuss this
+  // passage"): quote the passage as an attachment, carry its selection id
+  // into the next turn's config, and prefill a starter question. Consumed
+  // once like the pending prompt above, so a refresh does not re-attach it.
+  useEffect(() => {
+    const turn = consumePendingWereadTurn();
+    if (!turn) return;
+    pendingWereadSelectionRef.current = turn.selectionId;
+    const quote = quoteAttachment(turn.quote);
+    if (quote) {
+      setAttachments((prev) =>
+        prev.some((item) => isQuoteAttachment(item) && item.text === quote.text)
+          ? prev
+          : [...prev, quote],
+      );
+    }
+    const starter = t("Help me understand this highlighted passage.");
+    let attempts = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const attempt = () => {
+      if (prefillInputRef.current) {
+        handlePrefillComposer(starter);
+        return;
+      }
+      if (attempts++ >= 20) return; // ~2s, then give up quietly
+      timer = setTimeout(attempt, 100);
+    };
+    timer = setTimeout(attempt, 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // A clickable node inside an inlined visualization SVG (data-prompt) — and the
   // html widget's sendPrompt bridge — dispatch this window event; mirror it into
@@ -2227,6 +2266,17 @@ export default function ChatWorkspace() {
         _resource_reuse: resourceReuse.policy,
         _persistent_knowledge_bases: retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy),
       };
+
+      // A WeRead passage handed off from the settings page rides this one
+      // turn: its selection id seeds the weread capability. One-shot — the
+      // ref is cleared so a later turn starts clean.
+      if (pendingWereadSelectionRef.current) {
+        config = {
+          ...(config ?? {}),
+          weread_selection_ids: [pendingWereadSelectionRef.current],
+        };
+        pendingWereadSelectionRef.current = null;
+      }
 
       if (!state.sessionId && draftTaskIds.length) {
         config = { ...(config ?? {}), linked_task_ids: draftTaskIds };

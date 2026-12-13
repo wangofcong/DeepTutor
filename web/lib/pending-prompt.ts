@@ -44,3 +44,49 @@ export function consumePendingPrompt(scope = ""): string {
     return "";
   }
 }
+
+/**
+ * A WeRead passage handed to the chat composer by the "discuss this passage"
+ * action. Unlike a plain pending prompt it carries three things the composer
+ * cannot infer from text alone: the passage to quote (rides as an attachment
+ * chip), its ``selection_id`` (rides the turn's config so the weread
+ * capability seeds exactly that passage), and the book/chapter for a starter
+ * question.
+ */
+export interface PendingWereadTurn {
+  selectionId: string;
+  quote: string;
+  bookTitle?: string;
+  chapterTitle?: string;
+}
+
+const PENDING_WEREAD_KEY = "deeptutor.pendingWereadTurn";
+
+export function setPendingWereadTurn(turn: PendingWereadTurn): void {
+  if (typeof window === "undefined") return;
+  try {
+    browserStorage.writeRaw("session", PENDING_WEREAD_KEY, JSON.stringify(turn));
+  } catch {
+    // Private-mode browsers reject sessionStorage; the user still lands on
+    // the chat page, just without the pre-attached passage.
+  }
+}
+
+export function consumePendingWereadTurn(): PendingWereadTurn | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = browserStorage.readRaw("session", PENDING_WEREAD_KEY);
+    if (raw) browserStorage.removeRaw("session", PENDING_WEREAD_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingWereadTurn;
+    if (
+      typeof parsed.selectionId !== "string" ||
+      typeof parsed.quote !== "string"
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
