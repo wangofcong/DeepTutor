@@ -10,7 +10,8 @@ export type ReadingSourceKind =
   | "video"
   | "youtube"
   | "bilibili"
-  | "audio";
+  | "audio"
+  | "weread";
 export type ReadingIngestionStatus =
   | "queued"
   | "processing"
@@ -54,7 +55,8 @@ export type ReadingLibraryFilter =
   | "all"
   | "unassigned"
   | "processing"
-  | "failed";
+  | "failed"
+  | "weread";
 
 export interface ReadingLibraryCounts {
   all: number;

@@ -435,6 +435,8 @@ class ReadingCatalogStore:
             clauses.append("status IN ('queued', 'processing')")
         elif library_filter == "failed":
             clauses.append("status = 'failed'")
+        elif library_filter == "weread":
+            clauses.append("source_kind = 'weread'")
         elif library_filter != "all":
             raise ReadingError(f"unsupported material library filter: {library_filter}")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
@@ -513,7 +515,10 @@ class ReadingCatalogStore:
                        COALESCE(SUM(CASE
                            WHEN render_mode NOT IN ('video', 'audio') AND source_kind = 'file'
                            THEN 1 ELSE 0
-                       END), 0) AS document_count
+                       END), 0) AS document_count,
+                       COALESCE(SUM(CASE
+                           WHEN source_kind = 'weread' THEN 1 ELSE 0
+                       END), 0) AS weread_count
                    FROM reading_materials
                    {where}""",  # nosec B608 - only placeholder shape is interpolated
                 params,
@@ -529,6 +534,7 @@ class ReadingCatalogStore:
                 "web": int(row["web_count"]),
                 "video": int(row["video_count"]),
                 "audio": int(row["audio_count"]),
+                "weread": int(row["weread_count"]),
             },
         }
 

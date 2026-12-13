@@ -46,6 +46,7 @@ import {
   relativeDate,
   sourceKindKey,
 } from "./shared";
+import { WereadBookBadge } from "./WereadBookBadge";
 
 /**
  * Grid template shared by the header and every row, so columns line up.
@@ -94,6 +95,23 @@ export function MaterialLibraryPage() {
         next.delete('assign');
         router.replace(`${window.location.pathname}${next.size ? `?${next}` : ''}`, { scroll: false });
       }
+      // A shelf book asks to be opened by material id (WereadShelfPanel pushes
+      // `READING_MATERIALS?material=<id>`). Open it the way clicking its row
+      // would: into its first collection, or into the assign dialog when it is
+      // not in one yet.
+      const requestedMaterial = new URLSearchParams(window.location.search).get('material');
+      if (requestedMaterial) {
+        const found = library.items.find(row => row.material_id === requestedMaterial) ?? null;
+        const next = new URLSearchParams(window.location.search);
+        next.delete('material');
+        router.replace(`${window.location.pathname}${next.size ? `?${next}` : ''}`, { scroll: false });
+        if (found) {
+          const target = (found.collections ?? [])[0];
+          if (target)
+            router.push(readingCollectionRoute(target.workspace_id, found.content_workspace_id ?? ""));
+          else setAssignFor(found);
+        }
+      }
     } catch (caught) {
       setError(
         caught instanceof Error
@@ -122,13 +140,19 @@ export function MaterialLibraryPage() {
         row => row.status === "processing" || row.status === "queued"
       ).length,
       failed: materials.filter(row => row.status === "failed").length,
-      by_kind: {},
+      by_kind: {
+        weread: materials.filter(row => row.source_kind === "weread").length,
+      },
     } satisfies ReadingLibraryCounts;
   }, [counts, materials]);
 
   const visibleMaterials = materials.filter(row =>
     (!search || `${row.title} ${row.filename}`.toLowerCase().includes(search.toLowerCase())) &&
-    (filter === "all" || (filter === "unassigned" ? !(row.collections ?? []).length : filter === "processing" ? ["processing", "queued"].includes(row.status) : row.status === "failed"))
+    (filter === "all" ||
+      (filter === "unassigned" ? !(row.collections ?? []).length :
+        filter === "processing" ? ["processing", "queued"].includes(row.status) :
+          filter === "failed" ? row.status === "failed" :
+            row.source_kind === "weread"))
   );
 
   return (
@@ -191,6 +215,12 @@ export function MaterialLibraryPage() {
           count={tally.failed}
           active={filter === "failed"}
           onClick={() => setFilter("failed")}
+        />
+        <FilterChip
+          label={t("WeRead")}
+          count={tally.by_kind.weread}
+          active={filter === "weread"}
+          onClick={() => setFilter("weread")}
         />
       </div>
 
@@ -402,6 +432,7 @@ function MaterialRow({
                 {t("Failed")}
               </span>
             )}
+            {material.source_kind === "weread" && <WereadBookBadge />}
             {quizStars > 0 && (
               <span
                 aria-label={t("Quiz stars: {{count}}", { count: quizStars })}

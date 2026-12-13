@@ -25,6 +25,7 @@ from deeptutor.weread.notes import (
     parse_reviews,
     parse_underlines,
 )
+from deeptutor.weread.reading_bridge import refresh_material
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +117,8 @@ class WereadSyncService:
                 "synced_at": now(),
             },
         )
+        # Rebuild the reading material outline so newly synced chapters show up.
+        refresh_material(self.account_id, web_book_id)
         return {"ok": True, "count": len(chapters)}
 
     async def sync_notes(self, web_book_id: str, *, sync_key: str = "0") -> dict[str, Any]:
@@ -203,6 +206,8 @@ class WereadSyncService:
                 "synced_at": now(),
             },
         )
+        # Mirror newly synced highlights into the reading material units.
+        refresh_material(self.account_id, web_book_id)
         return {
             "ok": True,
             "highlights": len(mapped["notes"]),

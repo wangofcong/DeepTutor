@@ -544,7 +544,11 @@ class WereadAccountStore:
                 sql += " AND source = ?"
                 args.append(source)
             sql += " ORDER BY updated_at DESC LIMIT ?"
-            args.append(max(1, min(int(limit), 200)))
+            # Internal callers (the reading bridge) materialise every selection
+            # of a book, so the cap must cover a heavy highlighter; the router
+            # still asks for a page-sized slice. 10k is a hard ceiling that
+            # keeps the response bounded on the pathological side.
+            args.append(max(1, min(int(limit), 10000)))
             rows = conn.execute(sql, args).fetchall()
             return [dict(r) for r in rows]
         finally:

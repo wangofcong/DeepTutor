@@ -11,6 +11,7 @@ import {
   ArrowRight,
   Bookmark,
   BookmarkCheck,
+  BookOpen,
   Crosshair,
   Download,
   FileText,
@@ -105,6 +106,43 @@ function locationEntry(
       renderMode: material.render_mode,
     },
   };
+}
+
+/**
+ * What a selection-only WeRead material shows for a chapter with no quoted
+ * passages. The text view would otherwise render a blank sheet (the unit is
+ * empty by design — unselected chapters are not fetched); instead the reader
+ * is told why and offered the source, in WeRead, where the chapter actually
+ * lives. An empty unit has no selectable text, so annotations stay impossible
+ * here — that is the point of the design, not a gap.
+ */
+function WereadEmptyUnit({ material }: { material: MaterialDetail }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col items-center gap-3 py-14 text-center">
+      <BookOpen
+        size={22}
+        className="text-[var(--muted-foreground)]"
+        aria-hidden="true"
+      />
+      <p className="max-w-[36ch] text-[12.5px] leading-relaxed text-[var(--muted-foreground)]">
+        {t(
+          "You have not quoted this chapter yet. Read it in WeRead, then quote the passages you want to discuss.",
+        )}
+      </p>
+      {material.source_url && (
+        <a
+          href={material.source_url}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 text-[12px] font-semibold text-[var(--primary-foreground)] transition hover:opacity-90"
+        >
+          <BookOpen size={14} aria-hidden="true" />
+          {t("Read in WeRead")}
+        </a>
+      )}
+    </div>
+  );
 }
 
 export interface ReaderPaneProps {
@@ -1308,6 +1346,11 @@ export function ReaderPane({
               onHeadingsChange={onHeadingsChange}
               onActiveHeadingChange={onActiveHeadingChange}
               headingJump={headingJump}
+              emptyUnitFallback={
+                material.source_kind === "weread" ? (
+                  <WereadEmptyUnit material={material} />
+                ) : undefined
+              }
             />
           )}
         </div>

@@ -8,14 +8,29 @@ from pathlib import Path
 
 sys.path.insert(0, "/home/wc/project/DeepTutor")
 
-import deeptutor.weread.account_store as acs_mod
+import pytest
+
 from deeptutor.weread.account_store import WereadAccountStore, now
 
-_TMP = Path(tempfile.mkdtemp(prefix="weread_cap_"))
-_ORIG_INIT = acs_mod.WereadAccountStore.__init__
-acs_mod.WereadAccountStore.__init__ = lambda self, db_path=None: _ORIG_INIT(
-    self, db_path=_TMP / "weread.sqlite3"
-)
+# The real constructor, stashed once per process (whichever weread test module
+# imports first). The per-test patch below restores it after each test, so the
+# modules in `tests/weread/` never chain each other's temp DBs.
+if not hasattr(WereadAccountStore, "_pristine_init"):
+    WereadAccountStore._pristine_init = WereadAccountStore.__init__
+_PRISTINE_INIT = WereadAccountStore._pristine_init
+
+
+@pytest.fixture(autouse=True)
+def _isolate_store(tmp_path):
+    """Point ``WereadAccountStore`` at a fresh temp DB for this test, then
+    restore the pristine constructor so nothing leaks to other tests."""
+    db_path = tmp_path / "weread.sqlite3"
+    WereadAccountStore.__init__ = lambda self, _db_path=None: _PRISTINE_INIT(
+        self, db_path=db_path
+    )
+    yield
+    WereadAccountStore.__init__ = _PRISTINE_INIT
+
 
 from deeptutor.multi_user.context import set_current_user, reset_current_user  # noqa: E402
 from deeptutor.multi_user.models import CurrentUser, UserScope  # noqa: E402
@@ -124,7 +139,13 @@ def test_config_channel_activation() -> None:
 
 
 if __name__ == "__main__":
-    test_capability()
-    test_config_channel_activation()
-    print("ALL WEREAD CAPABILITY TESTS PASS")
-    acs_mod.WereadAccountStore.__init__ = _ORIG_INIT
+    base = Path(tempfile.mkdtemp(prefix="weread_cap_"))
+    WereadAccountStore.__init__ = lambda self, _db_path=None: _PRISTINE_INIT(
+        self, db_path=base / "weread.sqlite3"
+    )
+    try:
+        test_capability()
+        test_config_channel_activation()
+        print("ALL WEREAD CAPABILITY TESTS PASS")
+    finally:
+        WereadAccountStore.__init__ = _PRISTINE_INIT

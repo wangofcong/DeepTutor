@@ -18,6 +18,7 @@ from typing import Any
 
 from deeptutor.weread.account_store import WereadAccountStore, now
 from deeptutor.weread.models import SelectedPassage, normalize_quote, quote_hash
+from deeptutor.weread.reading_bridge import refresh_material
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +120,8 @@ class SelectionIngestService:
         if not deduped:
             # M3 hook: mark the book's KB documents dirty / lazily create.
             self._notify_kb(account_id, book_id, chapter_id, selection.selection_id)
+            # The new passage belongs in the reading material's unit text.
+            refresh_material(account_id, book_id)
         return {
             "selection_id": persisted["selection_id"],
             "material_id": _material_id(account_id, book_id),

@@ -30,7 +30,7 @@ from deeptutor.api.routers.auth import require_auth
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.weread.account_store import WereadAccountStore
 from deeptutor.weread.auth import BrowserSessionManager, WEREAD_BASE
-from deeptutor.weread.reading_bridge import WereadReadingBridge
+from deeptutor.weread.reading_bridge import WereadReadingBridge, refresh_material
 from deeptutor.weread.selection import (
     MAX_QUOTE_CHARS,
     SelectionIngestService,
@@ -375,7 +375,10 @@ async def delete_selection(selection_id: str) -> dict[str, Any]:
     row = store.get_selection(selection_id)
     if row is None or row.get("account_id") != account_id:
         raise HTTPException(status_code=404, detail="selection_not_found")
+    book_id = str(row.get("book_id") or "")
     store.delete_selection(selection_id)
+    if book_id:
+        refresh_material(account_id, book_id)
     return {"ok": True, "selection_id": selection_id}
 
 

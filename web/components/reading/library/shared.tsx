@@ -1,6 +1,6 @@
 "use client";
 
-import { FileAudio, FileText, Film, Globe2, Youtube } from "lucide-react";
+import { BookOpen, FileAudio, FileText, Film, Globe2, Youtube } from "lucide-react";
 
 import { formatMediaTime } from "@/lib/reading-media-time";
 import type {
@@ -20,6 +20,7 @@ export const sourceKindKey: Record<ReadingSourceKind, string> = {
   youtube: "YouTube",
   bilibili: "Bilibili",
   audio: "Audio",
+  weread: "WeRead",
 };
 
 /**
@@ -42,6 +43,8 @@ export function MaterialGlyph({
     return <Film size={size} className={className} />;
   if (material.source_kind === "web")
     return <Globe2 size={size} className={className} />;
+  if (material.source_kind === "weread")
+    return <BookOpen size={size} className={className} />;
   if (material.source_kind === "audio" || material.render_mode === "audio")
     return <FileAudio size={size} className={className} />;
   if (material.render_mode === "video")
@@ -57,6 +60,7 @@ export function MaterialGlyph({
 export function formatTag(material: ReadingLibraryMaterial): string {
   if (material.source_kind === "youtube") return "YouTube";
   if (material.source_kind === "bilibili") return "Bilibili";
+  if (material.source_kind === "weread") return "WeRead";
   if (material.source_kind === "web") return "";
   const extension = material.filename.split(".").pop() ?? "";
   if (extension && extension.length <= 5 && extension !== material.filename) {

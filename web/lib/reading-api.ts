@@ -59,6 +59,10 @@ export interface MaterialInfo {
   content_format?: ContentFormat;
   source_type?: string;
   source_url?: string;
+  /** Provenance from the library catalog row ("weread", "web", …). */
+  source_kind?: string;
+  /** WeRead materials are selection-only: units hold only quoted passages. */
+  content_mode?: string;
   revision?: number;
   annotation_count: number;
 }

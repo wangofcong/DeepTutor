@@ -246,6 +246,10 @@ class MaterialInfo(BaseModel):
     source_url: str = ""
     revision: int = 1
     annotation_count: int = 0
+    # Catalog-side provenance; the manifest does not carry it. Filled from the
+    # catalog row so the reader can tell a WeRead book from an upload.
+    source_kind: str = ""
+    content_mode: str = ""
 
 
 class MaterialDetail(MaterialInfo):
@@ -451,7 +455,7 @@ class NotebookCaptureRequest(OrganizeNotesRequest):
 async def list_library_materials(
     search: str = Query(default="", max_length=200),
     status: Literal["queued", "processing", "ready", "failed"] | None = None,
-    library_filter: Literal["all", "unassigned", "processing", "failed"] = Query(
+    library_filter: Literal["all", "unassigned", "processing", "failed", "weread"] = Query(
         default="all", alias="filter"
     ),
 ) -> dict[str, Any]:
@@ -1047,9 +1051,10 @@ async def supported_formats() -> SupportedFormats:
 @router.get("/materials", response_model=list[MaterialInfo])
 async def list_materials() -> list[MaterialInfo]:
     store = _store()
+    catalog = _catalog()
     try:
         return [
-            _info(store, manifest)
+            _info(store, manifest, catalog=catalog)
             for manifest in store.list_materials()
             if _material_allowed(manifest.material_id)
         ]
@@ -1573,13 +1578,41 @@ async def export(
 # === Helpers ==================================================================
 
 
-def _info(store: ReadingStore, manifest: Any) -> MaterialInfo:
+def _source_kind_and_mode(
+    catalog: ReadingCatalogStore, material_id: str
+) -> tuple[str, str]:
+    """``source_kind`` / ``content_mode`` from the catalog row, or empty defaults."""
+    try:
+        record = catalog.get_material(material_id)
+    except Exception:  # noqa: BLE001 - provenance is best-effort
+        return "", ""
+    if record is None:
+        return "", ""
+    return record.source_kind.value, record.content_mode
+
+
+def _info(
+    store: ReadingStore,
+    manifest: Any,
+    catalog: ReadingCatalogStore | None = None,
+) -> MaterialInfo:
+    source_kind, content_mode = _source_kind_and_mode(catalog or _catalog(), manifest.material_id)
     return MaterialInfo(
-        **manifest.to_dict() | {"annotation_count": len(store.annotations(manifest.material_id))}
+        **manifest.to_dict()
+        | {
+            "annotation_count": len(store.annotations(manifest.material_id)),
+            "source_kind": source_kind,
+            "content_mode": content_mode,
+        }
     )
 
 
-def _detail(store: ReadingStore, manifest: Any) -> MaterialDetail:
+def _detail(
+    store: ReadingStore,
+    manifest: Any,
+    catalog: ReadingCatalogStore | None = None,
+) -> MaterialDetail:
+    source_kind, content_mode = _source_kind_and_mode(catalog or _catalog(), manifest.material_id)
     outline = store.outline(manifest.material_id)
     return MaterialDetail(
         **manifest.to_dict()
@@ -1592,18 +1625,27 @@ def _detail(store: ReadingStore, manifest: Any) -> MaterialDetail:
             # package (#2054).
             "outline_text": format_outline(manifest, outline),
             "unit_refs": [entry.to_dict() for entry in store.unit_references(manifest.material_id)],
+            "source_kind": source_kind,
+            "content_mode": content_mode,
         }
     )
 
 
-async def _detail_off_loop(store: ReadingStore, manifest: Any) -> MaterialDetail:
+async def _detail_off_loop(
+    store: ReadingStore,
+    manifest: Any,
+    catalog: ReadingCatalogStore | None = None,
+) -> MaterialDetail:
     """Build a material detail without parking the API event loop.
 
     Extracting, reading units and loading an outline are synchronous file and
     parser work. Running them inline in an async route stalls every other
-    request on the worker while a large document is read (#2054).
+    request on the worker while a large document is read (#2054). The catalog
+    is resolved in the caller's thread and passed in so the worker thread never
+    reconstructs it from the path service.
     """
-    return await asyncio.to_thread(_detail, store, manifest)
+    resolved_catalog = catalog if catalog is not None else _catalog()
+    return await asyncio.to_thread(_detail, store, manifest, resolved_catalog)
 
 
 def _annotation_info(row: Annotation) -> AnnotationInfo:

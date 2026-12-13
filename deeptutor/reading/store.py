@@ -628,6 +628,9 @@ class ReadingStore:
         source_url: str = "",
         assets: Mapping[str, bytes] | None = None,
         carry_source: bool = False,
+        allow_empty: bool = False,
+        byte_size: int | None = None,
+        keep_revisions: bool = True,
     ) -> MaterialManifest:
         """Install trusted, already-extracted units (web pages and transcripts).
 
@@ -635,10 +638,23 @@ class ReadingStore:
         media importers already have structured text plus, optionally, playable
         bytes; this entrypoint gives them the same atomic on-disk contract
         without creating fake temporary document formats.
+
+        ``allow_empty`` keeps blank units instead of dropping them — a
+        selection-only material (WeRead) needs one unit per TOC chapter even
+        when the chapter carries no selected passage, so the reader can show an
+        honest "no extractable text" state instead of a missing unit. When
+        ``byte_size`` is given it overrides the derived size (the stored byte
+        count of a selection-only material is its text, not a raw file).
+        ``keep_revisions`` snapshots the previous state on each re-install;
+        selection-only materials rebuild on every sync and must not accumulate
+        a snapshot per refresh.
         """
         material_id = self._validate_id(material_id)
         content_id = self._content_id(material_id)
-        clean_units = tuple(str(value).strip() for value in units if str(value).strip())
+        if allow_empty:
+            clean_units = tuple(str(value) for value in units)
+        else:
+            clean_units = tuple(str(value).strip() for value in units if str(value).strip())
         if not clean_units:
             raise ReadingError(f"{filename}: no readable content was extracted")
         if unit not in {"page", "chapter", "slide", "section", "segment"}:
@@ -700,9 +716,13 @@ class ReadingStore:
                 source_hash=content_id,
                 extractor=extractor,
                 byte_size=(
-                    len(raw_data)
-                    if raw_data is not None
-                    else (existing.byte_size if carry_source and existing else 0)
+                    byte_size
+                    if byte_size is not None
+                    else (
+                        len(raw_data)
+                        if raw_data is not None
+                        else (existing.byte_size if carry_source and existing else 0)
+                    )
                 ),
                 char_count=sum(len(value) for value in clean_units),
                 created_at=existing.created_at if existing else time.time(),
@@ -717,7 +737,7 @@ class ReadingStore:
                 stage_dir / MANIFEST_NAME,
                 json.dumps(manifest.to_dict(), ensure_ascii=False, indent=2),
             )
-            if existing is not None and material_dir.is_dir():
+            if keep_revisions and existing is not None and material_dir.is_dir():
                 previous_revisions = material_dir / REVISIONS_DIR
                 if previous_revisions.is_dir():
                     shutil.copytree(

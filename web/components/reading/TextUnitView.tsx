@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 
 import { isEditableTarget } from "@/lib/shortcuts";
@@ -85,6 +86,12 @@ export interface TextUnitViewProps {
   onHeadingsChange?: (headings: ReaderHeading[]) => void;
   onActiveHeadingChange?: (headingId: string | null) => void;
   headingJump?: { id: string; nonce: number } | null;
+  /**
+   * What an empty unit renders instead of the "no extractable text" note.
+   * Selection-only materials (WeRead) show a "read it in the source app"
+   * affordance here rather than a blank page.
+   */
+  emptyUnitFallback?: ReactNode;
 }
 
 /**
@@ -111,6 +118,7 @@ export function TextUnitView({
   onHeadingsChange,
   onActiveHeadingChange,
   headingJump,
+  emptyUnitFallback,
 }: TextUnitViewProps) {
   const { t } = useTranslation();
   const readerRootRef = useRef<HTMLDivElement | null>(null);
@@ -625,9 +633,11 @@ export function TextUnitView({
             }}
           >
             {!text.trim() ? (
-              <span className="text-[var(--muted-foreground)]">
-                {t("This section has no extractable text.")}
-              </span>
+              emptyUnitFallback ?? (
+                <span className="text-[var(--muted-foreground)]">
+                  {t("This section has no extractable text.")}
+                </span>
+              )
             ) : isWebMarkdown ? (
               <RichMarkdownRenderer
                 content={text}
