@@ -18,11 +18,13 @@ The seed quotes only user-selected passages (≤2000 chars) plus book/TOC titles
 
 from __future__ import annotations
 
+from importlib import resources
 from typing import Any
 
 from deeptutor.capabilities.protocol import PromptBlock
 from deeptutor.capabilities.weread.tools import WEREAD_TOOL_NAMES
 from deeptutor.core.context import UnifiedContext
+from deeptutor.services.prompt.lookup import prompt_text as _prompt_text
 
 # Seed bounds: keep the injected context small and bounded.
 SEED_MAX_CHARS = 6000
@@ -88,8 +90,30 @@ class WereadCapability:
         language: str,
         prompts: dict[str, Any],
     ) -> PromptBlock | None:
-        del context, language, prompts
-        return None
+        if not self.is_active(context):
+            return None
+        override = _prompt_text(prompts, ("weread", "system"))
+        content = override or _load_system_prompt(language)
+        return PromptBlock("weread", content)
+
+    def runtime_snapshot(
+        self,
+        context: UnifiedContext,
+        *,
+        language: str,
+        prompts: dict[str, Any],
+    ) -> PromptBlock | None:
+        del prompts
+        if not self.is_active(context):
+            return None
+        if str(language or "").lower().startswith("zh"):
+            return PromptBlock(
+                "weread", "正在使用微信读书伴学（仅基于你选中的段落/划线，不含章节正文）。"
+            )
+        return PromptBlock(
+            "weread",
+            "WeRead companion active (works only from passages/highlights you selected, not chapter text).",
+        )
 
     def augment_kwargs(
         self,
@@ -241,6 +265,13 @@ class WereadCapability:
             if kb_row and kb_row.get("web_book_id"):
                 add_book(kb_row["web_book_id"], str(kb_row.get("book_kb_id") or ""))
         return books[:SEED_MAX_BOOKS]
+
+
+def _load_system_prompt(language: str) -> str:
+    """Load the built-in WeRead system prompt for the language."""
+    lang = "zh" if str(language or "").lower().startswith("zh") else "en"
+    prompt = resources.files(__package__).joinpath("prompts", lang, "system.md")
+    return prompt.read_text(encoding="utf-8").strip()
 
 
 __all__ = [

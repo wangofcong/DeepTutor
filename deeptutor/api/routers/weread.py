@@ -20,6 +20,7 @@ Design: docs/微信读书/微信读书集成设计.md §10.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -419,11 +420,86 @@ def _book_view(account_id: str, row: dict[str, Any], store: WereadAccountStore) 
 def _kb_view(kb: dict[str, Any] | None) -> dict[str, Any]:
     if not kb:
         return {"book_kb_id": None, "status": "absent", "counts": {}, "last_indexed_at": 0}
+    counts = kb.get("counts_json")
+    if isinstance(counts, str):
+        try:
+            counts = json.loads(counts)
+        except Exception:
+            counts = {}
     return {
         "book_kb_id": kb.get("book_kb_id"),
         "status": kb.get("status", "absent"),
-        "counts": kb.get("counts_json", {}),
+        "counts": counts if isinstance(counts, dict) else {},
         "last_indexed_at": kb.get("last_indexed_at", 0),
+    }
+
+
+# -- M2-6: multi-user isolation & logout clearing ---------------------------
+
+@router.delete("/account/data")
+async def account_data(
+    delete_materials: bool = False,
+    delete_kb: bool = False,
+) -> dict[str, Any]:
+    """Delete the current account's WeRead data (design §12.4).
+
+    Credentials/profile are always deleted; reading materials and per-book KBs
+    are removed only when the caller opts in, so a user can clear their WeRead
+    footprint without disturbing other surfaces.
+    """
+    account_id = _account_id()
+    store = _store()
+
+    # 1. Credentials always: browser profile + cookie jar + account row.
+    manager = _login_sessions.pop(account_id, None) or BrowserSessionManager(account_id)
+    await manager.logout()
+
+    # 2. Optional: reading materials opened via the weread bridge.
+    deleted_materials: list[str] = []
+    if delete_materials:
+        from deeptutor.reading.catalog_store import ReadingCatalogStore
+        from deeptutor.reading.catalog_models import SourceKind
+
+        catalog = ReadingCatalogStore()
+        for row in store.list_books(account_id, limit=500):
+            material_id = str(row.get("material_id") or "")
+            if not material_id:
+                continue
+            try:
+                record = catalog.get_material(material_id)
+            except Exception:
+                record = None
+            if record and record.source_kind == SourceKind.WEREAD:
+                catalog.delete_material(material_id)
+                deleted_materials.append(material_id)
+
+    # 3. Optional: per-book KBs (weread_book) owned by this account.
+    #    M3 wires the real ``delete_book_kb``; until then best-effort removal of
+    #    the kb_config entry by the kb_name so the account's footprint clears.
+    deleted_kb: list[str] = []
+    if delete_kb:
+        from deeptutor.services.config.knowledge_base_config import (
+            get_knowledge_base_config_service,
+        )
+
+        config_service = get_knowledge_base_config_service()
+        for kb in store.list_book_kbs(account_id):
+            kb_id = str(kb.get("book_kb_id") or "")
+            kb_name = str(kb.get("kb_name") or "")
+            try:
+                if kb_name:
+                    config_service.delete_kb_config(kb_name)
+            except Exception:
+                logger.debug("best-effort weread KB config delete failed", exc_info=True)
+            deleted_kb.append(kb_id)
+
+    # 4. Finally drop the local weread.sqlite3 rows for this account.
+    store.delete_account(account_id)
+    return {
+        "ok": True,
+        "deleted_materials": deleted_materials,
+        "deleted_kb": deleted_kb,
+        "content_mode": "user_selection",
     }
 
 

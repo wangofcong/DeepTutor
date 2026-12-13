@@ -10,6 +10,7 @@ so later milestones (notes in M2, per-book KB in M3) need no migration here.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 import threading
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS weread_books (
   material_id TEXT NOT NULL DEFAULT '',
   metadata_json TEXT NOT NULL DEFAULT '{}',
   synced_at REAL NOT NULL DEFAULT 0,
+  notes_sync_key TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (account_id, web_book_id)
 );
 
@@ -174,6 +176,18 @@ def now() -> float:
     return time.time()
 
 
+def _serialize_json(value: Any) -> str:
+    """Store dicts as JSON text so reads round-trip through json.loads."""
+    if isinstance(value, (dict, list)):
+        try:
+            return json.dumps(value, ensure_ascii=False, default=str)
+        except Exception:
+            return "{}"
+    if value is None:
+        return "{}"
+    return str(value)
+
+
 def _conn(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
@@ -213,6 +227,16 @@ class WereadAccountStore:
                 conn.execute(
                     "CREATE TABLE IF NOT EXISTS weread_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
                 )
+                # Incremental column migrations for pre-existing databases.
+                book_columns = {
+                    str(r["name"])
+                    for r in conn.execute("PRAGMA table_info(weread_books)").fetchall()
+                }
+                if "notes_sync_key" not in book_columns:
+                    conn.execute(
+                        "ALTER TABLE weread_books "
+                        "ADD COLUMN notes_sync_key TEXT NOT NULL DEFAULT ''"
+                    )
                 conn.execute(
                     "INSERT OR IGNORE INTO weread_meta(key, value) VALUES ('schema_version', ?)",
                     (str(_SCHEMA_VERSION),),
@@ -278,6 +302,18 @@ class WereadAccountStore:
         finally:
             conn.close()
 
+    def list_accounts(self) -> list[dict[str, Any]]:
+        """All registered accounts; the sync loop uses this to fan out."""
+        self._init()
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM weread_accounts ORDER BY created_at DESC"
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
     def delete_account(self, account_id: str) -> None:
         self._init()
         conn = self.connect()
@@ -311,37 +347,34 @@ class WereadAccountStore:
     # -- books -----------------------------------------------------------
 
     def upsert_book(self, account_id: str, book: dict[str, Any]) -> None:
+        """Insert or merge a book row.
+
+        Only the fields the caller supplies are written — a partial dict (e.g.
+        ``sync_notes`` carrying just ``notes_sync_key``) must not wipe the
+        title/author/api_book_id that a previous shelf sync stored, so this
+        uses ``ON CONFLICT ... DO UPDATE`` over the supplied columns instead of
+        ``INSERT OR REPLACE``.
+        """
         self._init()
         conn = self.connect()
         try:
-            columns = (
-                "account_id, web_book_id, api_book_id, book_kb_id, id_source, id_resolved_at, "
-                "title, author, cover_url, category, status, progress_percent, last_read_at, "
-                "chapter_count, web_url, material_id, metadata_json, synced_at"
-            )
-            placeholders = ", ".join("?" for _ in range(18))
+            data = {k: v for k, v in book.items() if k not in ("account_id", "web_book_id")}
+            data.setdefault("synced_at", now())
+            fields = sorted(data)
+            columns = ["account_id", "web_book_id", *fields]
+            values: list[Any] = [account_id, book.get("web_book_id", "")]
+            for key in fields:
+                value = data[key]
+                if key == "metadata_json":
+                    value = _serialize_json(value)
+                values.append(value if value is not None else "")
+            placeholders = ", ".join("?" for _ in columns)
+            updates = ", ".join(f"{col} = excluded.{col}" for col in fields)
             conn.execute(
-                f"INSERT OR REPLACE INTO weread_books ({columns}) VALUES ({placeholders})",
-                (
-                    account_id,
-                    book.get("web_book_id", ""),
-                    book.get("api_book_id", ""),
-                    book.get("book_kb_id", ""),
-                    book.get("id_source", ""),
-                    book.get("id_resolved_at", 0),
-                    book.get("title", ""),
-                    book.get("author", ""),
-                    book.get("cover_url", ""),
-                    book.get("category", ""),
-                    book.get("status", "shelf"),
-                    book.get("progress_percent", 0),
-                    book.get("last_read_at", 0),
-                    book.get("chapter_count", 0),
-                    book.get("web_url", ""),
-                    book.get("material_id", ""),
-                    str(book.get("metadata_json") or {}),
-                    book.get("synced_at", 0),
-                ),
+                f"INSERT INTO weread_books ({', '.join(columns)}) "
+                f"VALUES ({placeholders}) "
+                f"ON CONFLICT(account_id, web_book_id) DO UPDATE SET {updates}",
+                values,
             )
             conn.commit()
         finally:
@@ -562,7 +595,7 @@ class WereadAccountStore:
                     row.get("note", ""),
                     row.get("color", ""),
                     row.get("range", ""),
-                    str(row.get("position_json") or {}),
+                    _serialize_json(row.get("position_json")),
                     row.get("remote_created_at", 0),
                     row.get("remote_updated_at", 0),
                     row.get("sync_state", "synced"),
@@ -654,7 +687,7 @@ class WereadAccountStore:
                     row.get("kb_name", ""),
                     row.get("status", "absent"),
                     row.get("auto_index_discussions", 1),
-                    str(row.get("counts_json") or {}),
+                    _serialize_json(row.get("counts_json")),
                     row.get("last_indexed_at", 0),
                     row.get("last_error", ""),
                     row.get("created_at", now()),

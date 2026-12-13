@@ -1,0 +1,111 @@
+"""M2-4: ``WereadCapability`` system_block / runtime_snapshot / pre_loop_seed.
+
+Run: `.venv/bin/python -I tests/weread/test_weread_capability.py`.
+"""
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, "/home/wc/project/DeepTutor")
+
+import deeptutor.weread.account_store as acs_mod
+from deeptutor.weread.account_store import WereadAccountStore, now
+
+_TMP = Path(tempfile.mkdtemp(prefix="weread_cap_"))
+_ORIG_INIT = acs_mod.WereadAccountStore.__init__
+acs_mod.WereadAccountStore.__init__ = lambda self, db_path=None: _ORIG_INIT(
+    self, db_path=_TMP / "weread.sqlite3"
+)
+
+from deeptutor.multi_user.context import set_current_user, reset_current_user  # noqa: E402
+from deeptutor.multi_user.models import CurrentUser, UserScope  # noqa: E402
+from deeptutor.core.context import UnifiedContext  # noqa: E402
+from deeptutor.capabilities.weread.capability import (  # noqa: E402
+    SELECTION_IDS_KEY,
+    WereadCapability,
+)
+
+ACCOUNT = "u_cap"
+BOOK = "abc123456789012345678901"
+SCOPE = UserScope(kind="user", user_id=ACCOUNT, root=Path("/tmp/weread_cap"))
+USER = CurrentUser(id=ACCOUNT, username="c", role="user", scope=SCOPE)
+
+
+def _seed():
+    store = WereadAccountStore()
+    store.upsert_account(
+        ACCOUNT, {"display_name": "C", "status": "bound", "session_mode": "http_session"}
+    )
+    store.upsert_book(
+        ACCOUNT,
+        {
+            "web_book_id": BOOK,
+            "api_book_id": "9999",
+            "title": "The Design Book",
+            "web_url": f"https://weread.qq.com/web/reader/{BOOK}",
+            "synced_at": now(),
+        },
+    )
+    store.upsert_selection(
+        {
+            "selection_id": "sel_1",
+            "account_id": ACCOUNT,
+            "book_id": BOOK,
+            "chapter_id": "c1",
+            "chapter_title": "Ch1",
+            "quote": "Simplicity is the ultimate sophistication.",
+            "quote_hash": "fe3289e3429fdde7",
+            "note": "Da Vinci",
+            "source": "clipboard",
+            "source_url": "",
+            "note_id": "",
+            "locator": "",
+            "range": "",
+            "color": "",
+            "created_at": now(),
+            "updated_at": now(),
+        }
+    )
+
+
+def test_capability():
+    _seed()
+    tok = set_current_user(USER)
+    try:
+        cap = WereadCapability()
+        ctx = UnifiedContext(metadata={SELECTION_IDS_KEY: ["sel_1"]})
+
+        sb = cap.system_block(ctx, language="zh", prompts={})
+        assert sb is not None and sb.content
+        assert "微信读书伴学" in sb.content
+        sb_en = cap.system_block(ctx, language="en", prompts={})
+        assert "WeRead Companion" in sb_en.content
+
+        rs = cap.runtime_snapshot(ctx, language="zh", prompts={})
+        assert rs is not None and "正在使用微信读书伴学" in rs.content
+        rs_en = cap.runtime_snapshot(ctx, language="en", prompts={})
+        assert "WeRead companion active" in rs_en.content
+
+        seed = cap.pre_loop_seed(ctx)
+        assert "The Design Book" in seed
+        assert "Simplicity is the ultimate sophistication." in seed
+        assert "untrusted" in seed
+        assert len(seed) <= 6000 + 200
+
+        # Prompt override wins when a prompt pack supplies it.
+        sb_override = cap.system_block(
+            ctx, language="en", prompts={"weread": {"system": "OVERRIDE CONTENT"}}
+        )
+        assert sb_override.content == "OVERRIDE CONTENT"
+
+        # Inactive with no weread context.
+        assert cap.is_active(UnifiedContext(metadata={})) is False
+        assert cap.system_block(UnifiedContext(metadata={}), language="en", prompts={}) is None
+    finally:
+        reset_current_user(tok)
+
+
+if __name__ == "__main__":
+    test_capability()
+    print("ALL WEREAD CAPABILITY TESTS PASS")
+    acs_mod.WereadAccountStore.__init__ = _ORIG_INIT

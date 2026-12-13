@@ -11,12 +11,13 @@ unresolved the sync returns ``id_unresolved`` instead of guessing.
 
 from __future__ import annotations
 
-import json
+import hashlib
 import logging
 from typing import Any
 
 from deeptutor.weread.account_store import WereadAccountStore, now
 from deeptutor.weread.auth import BrowserSessionManager, WEREAD_BASE
+from deeptutor.weread.models import quote_hash
 from deeptutor.weread.notes import (
     parse_api_book_id,
     parse_bookmarklist,
@@ -121,7 +122,11 @@ class WereadSyncService:
         """Synchronise highlights / underlines / thoughts for one book.
 
         The quote source is ``bookmarklist.markText``; ``underlines`` provides
-        ranges only. ``review/list`` thoughts attach as ``kind="thought"``.
+        ranges only (stored as anchors, never quotes). ``review/list`` thoughts
+        attach as ``kind="thought"``. Highlights are mirrored into
+        ``weread_selections`` (source ``weread_highlight``) so the chat seed can
+        quote them (M2-2). The returned ``synckey`` is persisted on the book row
+        for incremental syncs.
         """
         api_book_id = await self.ensure_api_book_id(web_book_id)
         if not api_book_id:
@@ -146,23 +151,123 @@ class WereadSyncService:
             )
             reviews_payload = review_resp.json() if review_resp.status_code == 200 else {}
         mapped = parse_bookmarklist(bookmarks)
+
+        # Highlights -> notes (kind="highlight") and mirror into selections.
+        touched_chapters: set[str] = set()
         for note in mapped["notes"]:
             note["account_id"] = self.account_id
             note["book_id"] = web_book_id
             self.store.upsert_note(note)
-        for review in parse_reviews(reviews_payload):
+            if note.get("chapter_id"):
+                touched_chapters.add(str(note["chapter_id"]))
+            if note.get("quote"):
+                self.store.upsert_selection(
+                    {
+                        "selection_id": f"hl_{note['note_id']}",
+                        "account_id": self.account_id,
+                        "book_id": web_book_id,
+                        "chapter_id": str(note.get("chapter_id") or ""),
+                        "chapter_title": str(note.get("chapter_title") or ""),
+                        "quote": note["quote"],
+                        "quote_hash": quote_hash(note["quote"]),
+                        "note": str(note.get("note") or ""),
+                        "source": "weread_highlight",
+                        "source_url": f"{WEREAD_BASE}/web/reader/{web_book_id}",
+                        "note_id": str(note.get("note_id") or ""),
+                        "locator": "",
+                        "range": str(note.get("range") or ""),
+                        "color": str(note.get("color") or ""),
+                        "created_at": now(),
+                        "updated_at": now(),
+                    }
+                )
+
+        # Thoughts -> notes (kind="thought").
+        thoughts = parse_reviews(reviews_payload)
+        for review in thoughts:
             review["account_id"] = self.account_id
             review["book_id"] = web_book_id
             self.store.upsert_note(review)
+
+        # Underlines -> anchors (range/count/score in position_json, no quote).
+        underline_count = await self.sync_underlines(web_book_id, api_book_id, list(touched_chapters))
+
         for removed_id in mapped["removed"]:
             self.store.mark_note_external_removed(self.account_id, removed_id)
+
+        self.store.upsert_book(
+            self.account_id,
+            {
+                "web_book_id": web_book_id,
+                "notes_sync_key": mapped["synckey"],
+                "synced_at": now(),
+            },
+        )
         return {
             "ok": True,
             "highlights": len(mapped["notes"]),
-            "thoughts": len(parse_reviews(reviews_payload)),
+            "thoughts": len(thoughts),
+            "underlines": underline_count,
             "removed": len(mapped["removed"]),
             "synckey": mapped["synckey"],
         }
+
+    async def sync_underlines(
+        self,
+        web_book_id: str,
+        api_book_id: str,
+        chapter_ids: list[str],
+    ) -> int:
+        """Record underline anchors for a bounded set of chapters.
+
+        ``underlines`` carries only ``range/count/score/type`` — never quotes.
+        Each anchor is stored as ``kind="underline"`` with a stable synthetic
+        id so re-syncs dedupe, and ``position_json`` holds the raw fields.
+        """
+        if not chapter_ids:
+            return 0
+        async with await self.http() as client:
+            count = 0
+            for chapter_id in chapter_ids[:20]:
+                try:
+                    resp = await client.get(
+                        "/web/book/underlines",
+                        params={"bookId": api_book_id, "chapterUid": chapter_id},
+                    )
+                    if resp.status_code != 200:
+                        continue
+                    payload = resp.json()
+                except Exception:
+                    logger.debug("underlines fetch failed", exc_info=True)
+                    continue
+                for anchor in parse_underlines(payload):
+                    range_value = str(anchor.get("range") or "")
+                    if not range_value:
+                        continue
+                    synthetic_id = (
+                        f"ul_{api_book_id}_{chapter_id}_"
+                        f"{hashlib.sha256(range_value.encode('utf-8')).hexdigest()[:10]}"
+                    )
+                    self.store.upsert_note(
+                        {
+                            "account_id": self.account_id,
+                            "note_id": synthetic_id,
+                            "book_id": web_book_id,
+                            "chapter_id": chapter_id,
+                            "chapter_title": "",
+                            "kind": "underline",
+                            "quote": "",
+                            "note": "",
+                            "color": "",
+                            "range": range_value,
+                            "position_json": anchor,
+                            "remote_created_at": 0,
+                            "remote_updated_at": 0,
+                            "sync_state": "synced",
+                        }
+                    )
+                    count += 1
+        return count
 
     # -- dual id -----------------------------------------------------------
 
