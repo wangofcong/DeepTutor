@@ -33,13 +33,20 @@ _PRISTINE_INIT = WereadAccountStore._pristine_init
 
 
 @pytest.fixture(autouse=True)
-def _isolate_store(tmp_path):
+def _isolate_store(tmp_path, monkeypatch):
     """Point ``WereadAccountStore`` at a fresh temp DB for this test, then
     restore the pristine constructor so nothing leaks to other tests."""
     db_path = tmp_path / "weread.sqlite3"
     WereadAccountStore.__init__ = lambda self, _db_path=None: _PRISTINE_INIT(
         self, db_path=db_path
     )
+    # The logout / account-data-deletion endpoints construct a
+    # BrowserSessionManager, whose profile dir lives under the real owner-secrets
+    # tree — redirect it so the test never mkdirs the developer's tree (the root
+    # conftest guard only detects files, not empty directories).
+    from deeptutor.multi_user import paths
+
+    monkeypatch.setattr(paths, "SYSTEM_ROOT", tmp_path / "system")
     yield
     WereadAccountStore.__init__ = _PRISTINE_INIT
 

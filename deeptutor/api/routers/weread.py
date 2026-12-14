@@ -379,17 +379,124 @@ async def delete_selection(selection_id: str) -> dict[str, Any]:
     store.delete_selection(selection_id)
     if book_id:
         refresh_material(account_id, book_id)
+        # M3: drop the selection's note doc from the per-book KB (debounced).
+        _kb_service().on_selection_deleted(
+            account_id=account_id, web_book_id=book_id, selection_id=selection_id
+        )
     return {"ok": True, "selection_id": selection_id}
 
 
 # -- per-book KB (M3) -------------------------------------------------------
 
+def _kb_service():
+    from deeptutor.weread.book_kb import get_book_kb_service
+
+    return get_book_kb_service()
+
+
 @router.get("/books/{book_id}/kb")
 async def book_kb(book_id: str) -> dict[str, Any]:
-    """Book KB status (M3 wires creation/sync; M1 returns the lazy state)."""
+    """Book KB status (absent / building / ready / stale / disabled)."""
     account_id = _account_id()
-    kb = _store().get_book_kb(account_id, book_id)
-    return _kb_view(kb)
+    return _kb_service().get_status(account_id, book_id)
+
+
+@router.post("/books/{book_id}/kb")
+async def create_book_kb(book_id: str) -> dict[str, Any]:
+    """Explicitly create the per-book KB (idempotent; lazy otherwise)."""
+    account_id = _account_id()
+    _book_or_404(account_id, book_id)
+    try:
+        result = await _kb_service().create(account_id, book_id)
+    except Exception as exc:
+        logger.debug("book KB create failed", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"book_kb_create_failed: {exc}") from exc
+    if result.get("status") == "stale":
+        raise HTTPException(status_code=502, detail=result.get("error", "book_kb_index_failed"))
+    return result
+
+
+@router.post("/books/{book_id}/kb/sync")
+async def sync_book_kb(book_id: str) -> dict[str, Any]:
+    """Manually synchronise the per-book KB (rewrite dirty docs + reindex)."""
+    account_id = _account_id()
+    _book_or_404(account_id, book_id)
+    result = await _kb_service().sync_book(account_id, book_id)
+    if result.get("status") == "stale":
+        raise HTTPException(status_code=502, detail=result.get("error", "book_kb_index_failed"))
+    return result
+
+
+@router.post("/books/{book_id}/kb/rebuild")
+async def rebuild_book_kb(book_id: str) -> dict[str, Any]:
+    """Rebuild the per-book KB index from its raw tree (sources kept)."""
+    account_id = _account_id()
+    _book_or_404(account_id, book_id)
+    result = await _kb_service().rebuild(account_id, book_id)
+    if result.get("status") == "stale":
+        raise HTTPException(status_code=502, detail=result.get("error", "book_kb_index_failed"))
+    return result
+
+
+@router.patch("/books/{book_id}/kb")
+async def update_book_kb(book_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Patch per-book KB settings (whitelist: auto_index_discussions)."""
+    account_id = _account_id()
+    _book_or_404(account_id, book_id)
+    patch = {k: v for k, v in (body or {}).items() if k in {"auto_index_discussions"}}
+    view = _kb_service().update_settings(account_id, book_id, patch)
+    if view is None:
+        raise HTTPException(status_code=404, detail="book_kb_not_found")
+    return view
+
+
+@router.delete("/books/{book_id}/kb")
+async def delete_book_kb(book_id: str) -> dict[str, Any]:
+    """Delete the per-book KB (directory + index entry; sources kept)."""
+    account_id = _account_id()
+    _book_or_404(account_id, book_id)
+    deleted = _kb_service().delete(account_id, book_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="book_kb_not_found")
+    return {"ok": True, "book_kb_id": None, "status": "absent"}
+
+
+@router.get("/book-kbs")
+async def list_book_kbs() -> dict[str, Any]:
+    """All per-book KBs for the current account (for the KB picker)."""
+    account_id = _account_id()
+    rows = _kb_service().list_for_account(account_id)
+    return {"book_kbs": rows, "count": len(rows)}
+
+
+# -- discussions (M3) --------------------------------------------------------
+
+@router.get("/discussions")
+async def list_discussions(
+    book_id: str = "",
+    limit: int = 50,
+) -> dict[str, Any]:
+    """DeepTutor discussions recorded for the account's books."""
+    account_id = _account_id()
+    rows = _store().list_discussions(account_id, web_book_id=book_id, limit=limit)
+    return {"discussions": rows, "count": len(rows)}
+
+
+@router.delete("/discussions/{discussion_id}")
+async def delete_discussion(discussion_id: str) -> dict[str, Any]:
+    """Delete one discussion; its KB document drops on the next debounced sync."""
+    account_id = _account_id()
+    store = _store()
+    row = store.get_discussion(discussion_id)
+    if row is None or row.get("account_id") != account_id:
+        raise HTTPException(status_code=404, detail="discussion_not_found")
+    web_book_id = str(row.get("web_book_id") or "")
+    store.delete_discussion(discussion_id)
+    if web_book_id:
+        _kb_service().on_discussion_deleted(
+            account_id=account_id, web_book_id=web_book_id, discussion_id=discussion_id
+        )
+    return {"ok": True, "discussion_id": discussion_id}
 
 
 # -- helpers ---------------------------------------------------------------
@@ -477,23 +584,17 @@ async def account_data(
                 deleted_materials.append(material_id)
 
     # 3. Optional: per-book KBs (weread_book) owned by this account.
-    #    M3 wires the real ``delete_book_kb``; until then best-effort removal of
-    #    the kb_config entry by the kb_name so the account's footprint clears.
     deleted_kb: list[str] = []
     if delete_kb:
-        from deeptutor.services.config.knowledge_base_config import (
-            get_knowledge_base_config_service,
-        )
-
-        config_service = get_knowledge_base_config_service()
+        service = _kb_service()
         for kb in store.list_book_kbs(account_id):
             kb_id = str(kb.get("book_kb_id") or "")
-            kb_name = str(kb.get("kb_name") or "")
+            web_book_id = str(kb.get("web_book_id") or "")
             try:
-                if kb_name:
-                    config_service.delete_kb_config(kb_name)
+                if web_book_id:
+                    service.delete(account_id, web_book_id)
             except Exception:
-                logger.debug("best-effort weread KB config delete failed", exc_info=True)
+                logger.debug("weread book KB delete failed", exc_info=True)
             deleted_kb.append(kb_id)
 
     # 4. Finally drop the local weread.sqlite3 rows for this account.

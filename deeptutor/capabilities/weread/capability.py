@@ -147,6 +147,31 @@ class WereadCapability:
             return ""
         return seed
 
+    def _set_event_binding(
+        self,
+        context: UnifiedContext,
+        store: WereadAccountStore,
+        account_id: str,
+        books: list[tuple[str, str, str, str, int]],
+    ) -> None:
+        """Forward the weread binding so the discussion recorder can persist.
+
+        ``completion_event_fields`` copies ``capability_output.event_metadata``
+        verbatim onto the CAPABILITY_COMPLETE event; the recorder uses it to
+        attribute a turn's Q&A to one book (the primary book of the turn).
+        """
+        if not books:
+            return
+        first = books[0]
+        context.capability_output.event_metadata.update(
+            {
+                "weread_account_id": account_id,
+                "weread_web_book_id": first[0],
+                "weread_selection_ids": resolve_selection_ids(context)[:SEED_MAX_SELECTIONS],
+                "weread_book_kb_id": first[3],
+            }
+        )
+
     def _build_seed(self, context: UnifiedContext) -> str:
         from deeptutor.multi_user.context import get_current_user
         from deeptutor.weread.account_store import WereadAccountStore
@@ -154,6 +179,7 @@ class WereadCapability:
         account_id = get_current_user().id
         store = WereadAccountStore()
         books = self._context_books(context, store, account_id)
+        self._set_event_binding(context, store, account_id, books)
         if not books:
             return ""
 

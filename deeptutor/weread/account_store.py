@@ -655,9 +655,25 @@ class WereadAccountStore:
                 sql += " AND kind = ?"
                 args.append(kind)
             sql += " ORDER BY remote_updated_at DESC LIMIT ?"
-            args.append(max(1, min(int(limit), 200)))
+            # Internal callers (the per-book KB generator) scan every note of a
+            # book; the router still asks for a page-sized slice. 10k is a hard
+            # ceiling that keeps the response bounded on the pathological side,
+            # mirroring the selection scan cap below.
+            args.append(max(1, min(int(limit), 10000)))
             rows = conn.execute(sql, args).fetchall()
             return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def get_note(self, account_id: str, note_id: str) -> dict[str, Any] | None:
+        self._init()
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM weread_notes WHERE account_id = ? AND note_id = ?",
+                (account_id, note_id),
+            ).fetchone()
+            return dict(row) if row else None
         finally:
             conn.close()
 
@@ -788,9 +804,23 @@ class WereadAccountStore:
                 sql += " AND web_book_id = ?"
                 args.append(web_book_id)
             sql += " ORDER BY created_at DESC LIMIT ?"
-            args.append(max(1, min(int(limit), 200)))
+            # Internal callers (the per-book KB generator) scan every
+            # discussion of a book; the router still asks for a page-sized
+            # slice. 10k is the same hard ceiling as the other scans.
+            args.append(max(1, min(int(limit), 10000)))
             rows = conn.execute(sql, args).fetchall()
             return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def get_discussion(self, discussion_id: str) -> dict[str, Any] | None:
+        self._init()
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM weread_discussions WHERE discussion_id = ?", (discussion_id,)
+            ).fetchone()
+            return dict(row) if row else None
         finally:
             conn.close()
 
@@ -862,6 +892,24 @@ class WereadAccountStore:
             conn.executemany(
                 "UPDATE weread_kb_documents SET index_state = 'pending' WHERE book_kb_id = ? AND doc_id = ?",
                 [(book_kb_id, doc_id) for doc_id in source_ids],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def mark_kb_documents_indexed(
+        self, book_kb_id: str, doc_ids: list[str], indexed_at: float = 0
+    ) -> None:
+        """Mark the given documents indexed after a successful re-index."""
+        if not doc_ids:
+            return
+        self._init()
+        conn = self.connect()
+        try:
+            conn.executemany(
+                "UPDATE weread_kb_documents SET index_state = 'indexed', indexed_at = ?, "
+                "error = '' WHERE book_kb_id = ? AND doc_id = ?",
+                [(indexed_at, book_kb_id, doc_id) for doc_id in doc_ids],
             )
             conn.commit()
         finally:

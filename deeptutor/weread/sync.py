@@ -197,6 +197,7 @@ class WereadSyncService:
 
         for removed_id in mapped["removed"]:
             self.store.mark_note_external_removed(self.account_id, removed_id)
+            _notify_kb_note_removed(self.account_id, web_book_id, removed_id)
 
         self.store.upsert_book(
             self.account_id,
@@ -208,6 +209,8 @@ class WereadSyncService:
         )
         # Mirror newly synced highlights into the reading material units.
         refresh_material(self.account_id, web_book_id)
+        # M3: schedule the per-book KB so new highlights/thoughts land in it.
+        _notify_kb_notes_synced(self.account_id, web_book_id, list(touched_chapters))
         return {
             "ok": True,
             "highlights": len(mapped["notes"]),
@@ -310,6 +313,30 @@ def _material_id(account_id: str, web_book_id: str) -> str:
     import hashlib
 
     return hashlib.sha256(f"weread:{account_id}:{web_book_id}".encode("utf-8")).hexdigest()[:16]
+
+
+def _notify_kb_notes_synced(account_id: str, web_book_id: str, chapter_ids: list[str]) -> None:
+    """Best-effort M3 trigger: mark the book's KB documents dirty (debounced)."""
+    try:
+        from deeptutor.weread.book_kb import get_book_kb_service
+
+        get_book_kb_service().on_notes_synced(
+            account_id=account_id, web_book_id=web_book_id, chapter_ids=chapter_ids
+        )
+    except Exception:
+        logger.debug("KB notes-synced notify skipped", exc_info=True)
+
+
+def _notify_kb_note_removed(account_id: str, web_book_id: str, note_id: str) -> None:
+    """Best-effort M3 trigger: drop the removed note's KB document (debounced)."""
+    try:
+        from deeptutor.weread.book_kb import get_book_kb_service
+
+        get_book_kb_service().on_note_removed(
+            account_id=account_id, web_book_id=web_book_id, note_id=note_id
+        )
+    except Exception:
+        logger.debug("KB note-removed notify skipped", exc_info=True)
 
 
 def _extract_shelf_books(payload: dict[str, Any]) -> list[dict[str, Any]]:
