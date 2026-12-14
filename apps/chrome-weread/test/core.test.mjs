@@ -67,6 +67,33 @@ test("sanitizeQuote trims and caps at 2000 chars", () => {
   assert.equal(capped.length, 2000);
 });
 
+test("isLoopbackHost recognizes loopback hosts", () => {
+  assert.equal(Core.isLoopbackHost("localhost"), true);
+  assert.equal(Core.isLoopbackHost("127.0.0.1"), true);
+  assert.equal(Core.isLoopbackHost("::1"), true);
+  assert.equal(Core.isLoopbackHost("[::1]"), true);
+  assert.equal(Core.isLoopbackHost("192.168.1.10"), false);
+  assert.equal(Core.isLoopbackHost("nas.local"), false);
+});
+
+test("hostPatternForUrl derives a port-less match pattern per host", () => {
+  assert.equal(
+    Core.hostPatternForUrl("http://192.168.1.10:8001"),
+    "http://192.168.1.10/*"
+  );
+  assert.equal(
+    Core.hostPatternForUrl("https://nas.local:8001/base"),
+    "https://nas.local/*"
+  );
+  assert.equal(
+    Core.hostPatternForUrl("http://127.0.0.1:8001"),
+    "http://127.0.0.1/*"
+  );
+  assert.equal(Core.hostPatternForUrl("not a url"), null);
+  assert.equal(Core.hostPatternForUrl("ftp://x/"), null);
+  assert.equal(Core.hostPatternForUrl(""), null);
+});
+
 test("buildSelectionPayload produces the backend contract", () => {
   const payload = Core.buildSelectionPayload({
     quote: " 一段选中的文字 ",

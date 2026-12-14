@@ -13,6 +13,10 @@
     "http://localhost/*",
     "https://weread.qq.com/*"
   ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "background": {
     "service_worker": "src/background.js",
     "type": "classic"

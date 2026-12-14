@@ -45,6 +45,41 @@
     if (!disabled) button.disabled = false;
   }
 
+  // -- runtime host permission (LAN backend) --------------------------------
+  // The manifest grants 127.0.0.1/localhost by default. A non-loopback
+  // (LAN) base URL needs the user to explicitly authorize that host once —
+  // Chrome shows a permission prompt for the specific pattern. Loopback
+  // hosts are skipped (already granted).
+
+  function permissionsContains(pattern) {
+    return new Promise((resolve) => {
+      chrome.permissions.contains({ origins: [pattern] }, (granted) =>
+        resolve(!!granted)
+      );
+    });
+  }
+
+  function permissionsRequest(pattern) {
+    return new Promise((resolve) => {
+      chrome.permissions.request({ origins: [pattern] }, (granted) =>
+        resolve(!!granted)
+      );
+    });
+  }
+
+  async function ensureHostGranted(baseUrl) {
+    const pattern = WereadCore.hostPatternForUrl(baseUrl);
+    if (!pattern) return false;
+    try {
+      const hostname = new URL(String(baseUrl)).hostname;
+      if (WereadCore.isLoopbackHost(hostname)) return true;
+    } catch (_err) {
+      return false;
+    }
+    if (await permissionsContains(pattern)) return true;
+    return permissionsRequest(pattern);
+  }
+
   chrome.storage.local.get(STORAGE_KEYS, (stored) => {
     baseUrlInput.value = stored[STORAGE_KEYS.baseUrl] || WereadCore.DEFAULT_BASE_URL;
     deviceNameInput.value = stored[STORAGE_KEYS.deviceName] || "Chrome";
@@ -60,6 +95,13 @@
     busy(pairBtn, true);
     setStatus("正在配对…");
     try {
+      if (!(await ensureHostGranted(baseUrl))) {
+        setStatus(
+          "需要先授权访问该地址：请在浏览器弹出的权限提示中点「允许」。",
+          "err"
+        );
+        return;
+      }
       const result = await WereadCore.pair(
         baseUrl,
         token,
@@ -91,6 +133,13 @@
     }
     busy(checkBtn, true);
     try {
+      if (!(await ensureHostGranted(config.baseUrl))) {
+        setStatus(
+          "需要先授权访问该地址：请在浏览器弹出的权限提示中点「允许」。",
+          "err"
+        );
+        return;
+      }
       const result = await WereadCore.checkStatus(
         config.baseUrl,
         config.deviceKey
@@ -119,9 +168,17 @@
     }
     busy(unpairBtn, true);
     try {
-      await WereadCore.unpair(config.baseUrl, config.deviceKey);
+      const granted = await ensureHostGranted(config.baseUrl);
+      if (granted) {
+        await WereadCore.unpair(config.baseUrl, config.deviceKey);
+      }
       await chrome.storage.local.remove(Object.values(STORAGE_KEYS));
-      setStatus("已取消配对，设备密钥已撤销。", "ok");
+      setStatus(
+        granted
+          ? "已取消配对，设备密钥已撤销。"
+          : "本地密钥已清除（未授权访问该地址，未能远端撤销）。可以在 DeepTutor 网页里撤销该设备。",
+        "ok"
+      );
     } catch (error) {
       // Even if the backend is unreachable, forget the local key so the
       // extension stops sending; the server-side revocation (if any) can be

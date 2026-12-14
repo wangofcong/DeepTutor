@@ -87,6 +87,31 @@
     return value.slice(0, MAX_QUOTE_CHARS);
   }
 
+  /** True when the host is loopback (already covered by ``host_permissions``). */
+  function isLoopbackHost(hostname) {
+    const host = String(hostname || "").replace(/^\[|\]$/g, "").toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1";
+  }
+
+  /**
+   * Chrome match pattern for the *host* of a base URL, in the form
+   * ``<scheme>://<hostname>/*``. Match patterns carry no port, so ``:8001`` is
+   * dropped. Used by the options page to request a runtime host permission for
+   * a non-loopback (LAN) backend; loopback hosts already have it. Returns null
+   * for an unparseable or non-http(s) URL.
+   */
+  function hostPatternForUrl(baseUrl) {
+    try {
+      const url = new URL(String(baseUrl || ""));
+      const scheme = url.protocol; // "http:" | "https:"
+      if (scheme !== "http:" && scheme !== "https:") return null;
+      if (!url.hostname) return null;
+      return `${scheme}//${url.hostname}/*`;
+    } catch (_err) {
+      return null;
+    }
+  }
+
   /**
    * Build the selection payload the backend's SelectionIngestService expects.
    * `source` is forced to "extension" client-side too (the backend enforces it
@@ -186,6 +211,8 @@
     isWereadUrl,
     parseBookId,
     sanitizeQuote,
+    isLoopbackHost,
+    hostPatternForUrl,
     buildSelectionPayload,
     sendSelection,
     pair,

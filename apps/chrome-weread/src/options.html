@@ -43,8 +43,10 @@
     <h1>发送到 DeepTutor</h1>
     <p class="hint">
       在微信读书阅读页复制选中文字，然后右键「发送到 DeepTutor」，把选中片段
-      发送到本机的 DeepTutor（仅 localhost）。先在 DeepTutor 网页的
-      “微信读书 → Chrome 扩展”里生成一次性令牌，再在这里配对。
+      发送到 DeepTutor 后端。默认连本机 <code>127.0.0.1:8001</code>；后端在
+      局域网另一台机器时，把地址改成那台机器的地址（如
+      <code>http://192.168.1.10:8001</code>），首次配对该地址浏览器会请求授权。
+      先在 DeepTutor 网页的“微信读书 → Chrome 扩展”里生成一次性令牌，再在这里配对。
     </p>
 
     <label for="baseUrl">DeepTutor 地址</label>
