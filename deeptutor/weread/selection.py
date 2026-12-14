@@ -122,6 +122,15 @@ class SelectionIngestService:
             self._notify_kb(account_id, book_id, chapter_id, selection.selection_id)
             # The new passage belongs in the reading material's unit text.
             refresh_material(account_id, book_id)
+        # M4: the desktop bridge resolves the numeric api_book_id from the
+        # reader's own readInfo traffic; record it best-effort so later note
+        # syncs can use it without another resolution. Never guessed.
+        api_book_id = str(payload.get("api_book_id") or "").strip()
+        if api_book_id.isdigit():
+            try:
+                self.store.update_book_api_id(account_id, book_id, api_book_id, "desktop_bridge")
+            except Exception:
+                logger.debug("api_book_id cache skipped", exc_info=True)
         return {
             "selection_id": persisted["selection_id"],
             "material_id": _material_id(account_id, book_id),

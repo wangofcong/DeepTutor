@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'">
+  <title>WeRead Reader</title>
+  <link rel="stylesheet" href="toolbar.css">
+</head>
+<body>
+  <header class="toolbar">
+    <div class="toolbar-group" role="group" aria-label="Reader navigation">
+      <button type="button" id="back" class="icon" title="Back" aria-label="Back">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button type="button" id="forward" class="icon" title="Forward" aria-label="Forward">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button type="button" id="refresh" class="icon" title="Reload" aria-label="Reload">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M20 11A8 8 0 1 0 8.5 18.5M20 11l-4-4M20 11l-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button type="button" id="home" class="icon" title="Home" aria-label="Home">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 10.5L12 3l8 7.5V21h-6v-6H10v6H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+    <div class="book-meta" id="book-meta">
+      <span id="book" class="book-title"></span>
+      <span id="chapter" class="chapter-title"></span>
+    </div>
+    <div class="toolbar-group actions" role="group" aria-label="Capture actions">
+      <button type="button" id="clipboard" class="ghost">Read Clipboard</button>
+      <button type="button" id="send" class="primary">Quote Selection</button>
+      <button type="button" id="logout" class="ghost">Log out</button>
+    </div>
+  </header>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="toolbar.js"></script>
+</body>
+</html>

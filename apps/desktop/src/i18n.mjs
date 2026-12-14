@@ -82,6 +82,7 @@ const en = {
   layoutClassic: 'Classic',
   alwaysOnTop: 'Always on Top',
   forceReload: 'Force Reload',
+  wereadBridge: 'WeRead Reader',
 };
 
 const zh = {
@@ -165,6 +166,7 @@ const zh = {
   layoutClassic: '经典',
   alwaysOnTop: '窗口置顶',
   forceReload: '强制刷新',
+  wereadBridge: '微信读书阅读器',
 };
 
 const de = {
@@ -248,6 +250,7 @@ const de = {
   layoutClassic: 'Klassisch',
   alwaysOnTop: 'Immer im Vordergrund',
   forceReload: 'Erzwungen neu laden',
+  wereadBridge: 'WeRead Reader',
 };
 
 const fr = {
@@ -331,6 +334,7 @@ const fr = {
   layoutClassic: 'Classique',
   alwaysOnTop: 'Toujours au premier plan',
   forceReload: 'Forcer le rechargement',
+  wereadBridge: 'WeRead Reader',
 };
 
 const pl = {
@@ -414,6 +418,7 @@ const pl = {
   layoutClassic: 'Klasyczny',
   alwaysOnTop: 'Zawsze na wierzchu',
   forceReload: 'Wymuś odświeżenie',
+  wereadBridge: 'WeRead Reader',
 };
 
 const uk = {
@@ -497,6 +502,7 @@ const uk = {
   layoutClassic: 'Класичний',
   alwaysOnTop: 'Поверх усіх вікон',
   forceReload: 'Примусово перезавантажити',
+  wereadBridge: 'WeRead Reader',
 };
 
 const vi = {
@@ -580,6 +586,7 @@ const vi = {
   layoutClassic: 'Cổ điển',
   alwaysOnTop: 'Luôn hiển thị trên cùng',
   forceReload: 'Tải lại bắt buộc',
+  wereadBridge: 'WeRead Reader',
 };
 
 const pt = {
@@ -676,7 +683,8 @@ const pt = {
   "layoutModern": "Moderno",
   "layoutClassic": "Clássico",
   "alwaysOnTop": "Sempre no topo",
-  "forceReload": "Forçar recarregamento"
+  "forceReload": "Forçar recarregamento",
+  "wereadBridge": "WeRead Reader"
 };
 
 const tr = {
@@ -773,7 +781,8 @@ const tr = {
   "layoutModern": "Modern",
   "layoutClassic": "Klasik",
   "alwaysOnTop": "Her zaman üstte",
-  "forceReload": "Zorla yeniden yükle"
+  "forceReload": "Zorla yeniden yükle",
+  "wereadBridge": "WeRead Reader"
 };
 
 const zhTw = {
@@ -857,6 +866,7 @@ const zhTw = {
   layoutClassic: '經典',
   alwaysOnTop: '視窗置頂',
   forceReload: '強制重新載入',
+  wereadBridge: '微信讀書閱讀器',
 };
 
 export const MESSAGES = { en, zh, 'zh-tw': zhTw, de, fr, pl, uk, vi, pt, tr };

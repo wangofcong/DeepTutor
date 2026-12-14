@@ -10,6 +10,7 @@ import { externalURL } from './config.mjs';
 import { mountFileMenu } from './file-menu.mjs';
 import { resolveLanguage, translate } from './i18n.mjs';
 import { WINDOWS, LINUX, agentMarker, edition, targetId } from './platform.mjs';
+import { WereadBridge } from '../weread-bridge/bridge.mjs';
 import { createContentZoom } from './content-zoom.mjs';
 import { minWindowSize, restoreWindowBounds } from './window-bounds.mjs';
 import { killTree, withinTime } from './processes.mjs';
@@ -49,6 +50,7 @@ let window;
 let view;
 let contentVisible = false;
 let worker;
+let wereadBridge;
 let state = { phase: 'starting', step: 'opening' };
 const PRIMARY_LANGUAGES = [
   { code: 'zh', label: '简体中文' },
@@ -496,6 +498,16 @@ function toggleAlwaysOnTop() {
   buildMenu();
 }
 
+function openWereadBridge() {
+  if (!state.backendURL) return;
+  if (wereadBridge && wereadBridge.isOpen()) {
+    wereadBridge.focus();
+    return;
+  }
+  wereadBridge = new WereadBridge({ backendURL: state.backendURL, language: ui.language, theme: ui.theme });
+  wereadBridge.open();
+}
+
 function watchInterface() {
   if (interfaceWatcher) return;
   try {
@@ -918,6 +930,8 @@ function buildMenu() {
       },
       { type: 'separator' },
     ] : []),
+    { label: t('wereadBridge'), accelerator: 'CmdOrCtrl+Shift+W', enabled: ready, click: () => openWereadBridge() },
+    { type: 'separator' },
     { label: t('reload'), accelerator: 'CmdOrCtrl+R', enabled: !WINDOWS || ready, click: () => view?.webContents.reload() },
     ...(WINDOWS ? [
       { label: t('forceReload'), accelerator: 'CmdOrCtrl+Shift+R', enabled: ready, click: () => view?.webContents.reloadIgnoringCache() },
