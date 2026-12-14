@@ -6948,5 +6948,17 @@
   "partners.invocationDeclined": "Відхилено",
   "Edit materials": "Редагувати матеріали",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Зміни застосуються з наступного ходу. Модулі та прогрес не зміняться.",
-  "Some attached materials are no longer available and will be removed when you save:": "Деякі прикріплені матеріали більше недоступні й будуть видалені після збереження:"
+  "Some attached materials are no longer available and will be removed when you save:": "Деякі прикріплені матеріали більше недоступні й будуть видалені після збереження:",
+  "Discussions": "Обговорення",
+  "Chrome extension": "Розширення Chrome",
+  "Chrome extension is disabled.": "Розширення Chrome вимкнено.",
+  "Enable it in the WeRead settings.": "Увімкніть його в налаштуваннях WeRead.",
+  "Send a WeRead passage to the local DeepTutor from the Chrome extension.": "Надішліть вибраний у WeRead уривок до локального DeepTutor через розширення Chrome.",
+  "One-time token": "Одноразовий токен",
+  "Token copied.": "Токен скопійовано.",
+  "This token is single-use and expires in 10 minutes.": "Цей токен одноразовий і діє лише 10 хвилин.",
+  "Generate pairing token": "Створити токен для з'єднання",
+  "Revoke all": "Скасувати всі",
+  "No paired devices yet.": "З'єднаних пристроїв ще немає.",
+  "Copy failed.": "Не вдалося скопіювати."
 }

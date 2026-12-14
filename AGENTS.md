@@ -89,7 +89,11 @@ All capabilities converge on `emit_capability_result()` in
 (response payload + `cost_summary` from `UsageTracker`). Status copy and
 prompts are i18n'd via `capabilities/prompts/{en,zh}/<name>.yaml`; per-capability
 prompt files (e.g. `deeptutor/capabilities/weread/prompts/{en,zh}/system.md`)
-follow the `deeptutor/capabilities/<name>/prompts/{en,zh}/` convention.
+follow the `deeptutor/capabilities/<name>/prompts/{en,zh}/` convention. The
+opt-in Chrome-extension bridge (M5-1) lives in `apps/chrome-weread/` — a
+`weread.qq.com`-source companion that pairs to the local backend via a one-time
+token and submits user-copied passages through `/api/weread/extension/*`
+(`deeptutor/api/routers/weread_extension.py`), gated by `extension_enabled()`.
 
 ## CLI Usage
 

@@ -22,13 +22,18 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from deeptutor.api.routers.auth import require_auth
+from deeptutor.api.routers.weread_extension import (
+    EXTENSION_TOKEN_TTL_SECONDS,
+)
 from deeptutor.multi_user.context import get_current_user
-from deeptutor.weread.account_store import WereadAccountStore
+from deeptutor.multi_user.session_handoff import hash_secret
+from deeptutor.weread.account_store import WereadAccountStore, now
 from deeptutor.weread.auth import BrowserSessionManager, WEREAD_BASE
 from deeptutor.weread.reading_bridge import WereadReadingBridge, refresh_material
 from deeptutor.weread.selection import (
@@ -36,7 +41,7 @@ from deeptutor.weread.selection import (
     SelectionIngestService,
     SelectionValidationError,
 )
-from deeptutor.weread.settings import is_enabled
+from deeptutor.weread.settings import extension_enabled, is_enabled
 from deeptutor.weread.sync import WereadSyncService
 
 logger = logging.getLogger(__name__)
@@ -117,6 +122,7 @@ async def status() -> dict[str, Any]:
             "book_kb": True,
             "book_kb_rag": True,
             "write_back": False,
+            "extension": extension_enabled(),
         },
         "stats": {"books": len(books)},
     }
@@ -192,11 +198,19 @@ async def login_qr_poll(challenge_id: str) -> dict[str, Any]:
 
 @router.post("/logout")
 async def logout() -> dict[str, Any]:
-    """Log out: delete the browser profile and cookie jar (local data kept)."""
+    """Log out: delete the browser profile and cookie jar (local data kept).
+
+    M5-1: a logged-out account must not keep live extension pairing. Pending
+    one-time tokens are deleted and every paired device is revoked so a device
+    key stops working immediately.
+    """
     account_id = _account_id()
     manager = _login_sessions.pop(account_id, None) or BrowserSessionManager(account_id)
     await manager.logout()
-    _store().upsert_account(account_id, {"status": "unbound", "session_mode": ""})
+    store = _store()
+    store.upsert_account(account_id, {"status": "unbound", "session_mode": ""})
+    store.purge_extension_tokens(account_id)
+    store.revoke_all_extension_devices(account_id, at=now())
     return {"ok": True, "content_mode": "user_selection"}
 
 
@@ -499,7 +513,78 @@ async def delete_discussion(discussion_id: str) -> dict[str, Any]:
     return {"ok": True, "discussion_id": discussion_id}
 
 
+# -- Chrome extension pairing (M5-1, session-gated) ---------------------------
+
+@router.post("/extension/tokens")
+async def create_extension_token() -> dict[str, Any]:
+    """Issue a one-time pairing token for the Chrome extension.
+
+    The raw token is returned exactly once; only its hash is stored. It is
+    consumed by ``POST /api/weread/extension/pair`` (see
+    ``deeptutor/api/routers/weread_extension.py``). The extension is opt-in
+    (``extension_enabled``), default off.
+    """
+    _require_enabled()
+    if not extension_enabled():
+        raise HTTPException(status_code=409, detail="weread_extension_disabled")
+    account_id = _account_id()
+    raw = secrets.token_urlsafe(18)
+    _store().issue_extension_token(
+        account_id,
+        token_hash=hash_secret(raw),
+        expires_at=now() + EXTENSION_TOKEN_TTL_SECONDS,
+        username=str(get_current_user().username),
+        role=str(get_current_user().role),
+    )
+    return {
+        "token": raw,
+        "expires_in": EXTENSION_TOKEN_TTL_SECONDS,
+        "content_mode": "user_selection",
+    }
+
+
+@router.get("/extension/devices")
+async def list_extension_devices() -> dict[str, Any]:
+    """List paired extension devices (metadata only — never key hashes)."""
+    account_id = _account_id()
+    rows = _store().list_extension_devices(account_id)
+    return {"devices": [_extension_device_view(r) for r in rows], "count": len(rows)}
+
+
+@router.delete("/extension/devices")
+async def revoke_all_extension_devices() -> dict[str, Any]:
+    """Revoke every paired extension device for the current account."""
+    account_id = _account_id()
+    _store().revoke_all_extension_devices(account_id, at=now())
+    return {"ok": True, "revoked_count": "all", "content_mode": "user_selection"}
+
+
+@router.delete("/extension/devices/{device_id}")
+async def revoke_extension_device(device_id: str) -> dict[str, Any]:
+    """Revoke one paired extension device (owner-only)."""
+    account_id = _account_id()
+    store = _store()
+    row = store.get_extension_device_by_id(device_id)
+    if row is None or row.get("account_id") != account_id:
+        raise HTTPException(status_code=404, detail="extension_device_not_found")
+    store.revoke_extension_device(device_id, at=now())
+    return {"ok": True, "device_id": device_id, "content_mode": "user_selection"}
+
+
 # -- helpers ---------------------------------------------------------------
+
+def _extension_device_view(row: dict[str, Any]) -> dict[str, Any]:
+    # Never expose the key hash — only display metadata.
+    return {
+        "device_id": row.get("device_id", ""),
+        "account_id": row.get("account_id", ""),
+        "username": row.get("username", ""),
+        "device_name": row.get("device_name", ""),
+        "created_at": row.get("created_at", 0),
+        "last_used_at": row.get("last_used_at", 0),
+        "revoked_at": row.get("revoked_at", 0),
+    }
+
 
 def _shelf_book(account_id: str, row: dict[str, Any], store: WereadAccountStore) -> dict[str, Any]:
     return {

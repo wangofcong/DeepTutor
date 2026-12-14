@@ -6912,5 +6912,17 @@
   "partners.invocationDeclined": "Đã từ chối",
   "Edit materials": "Chỉnh sửa tài liệu",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Thay đổi có hiệu lực từ lượt tiếp theo. Các mô-đun và tiến độ không thay đổi.",
-  "Some attached materials are no longer available and will be removed when you save:": "Một số tài liệu đã đính kèm không còn khả dụng và sẽ bị xóa khi bạn lưu:"
+  "Some attached materials are no longer available and will be removed when you save:": "Một số tài liệu đã đính kèm không còn khả dụng và sẽ bị xóa khi bạn lưu:",
+  "Discussions": "Thảo luận",
+  "Chrome extension": "Tiện ích Chrome",
+  "Chrome extension is disabled.": "Tiện ích Chrome đang bị tắt.",
+  "Enable it in the WeRead settings.": "Hãy bật nó trong cài đặt WeRead.",
+  "Send a WeRead passage to the local DeepTutor from the Chrome extension.": "Gửi một đoạn đã chọn trong WeRead đến DeepTutor cục bộ từ tiện ích Chrome.",
+  "One-time token": "Mã dùng một lần",
+  "Token copied.": "Đã sao chép mã.",
+  "This token is single-use and expires in 10 minutes.": "Mã này chỉ dùng một lần và hết hạn sau 10 phút.",
+  "Generate pairing token": "Tạo mã ghép nối",
+  "Revoke all": "Thu hồi tất cả",
+  "No paired devices yet.": "Chưa có thiết bị ghép nối nào.",
+  "Copy failed.": "Sao chép không thành công."
 }

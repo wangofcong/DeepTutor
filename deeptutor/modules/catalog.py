@@ -53,7 +53,7 @@ def manifests() -> dict[str, dict[str, Any]]:
             if prefix.startswith("/") or ".." in prefix.split("/"):
                 raise ValueError(f"Invalid module path: {prefix}")
         for route in row["routes"]:
-            if route["auth"] not in {"public", "authenticated", "learning", "admin"}:
+            if route["auth"] not in {"public", "authenticated", "learning", "admin", "extension"}:
                 raise ValueError(f"Invalid route authorization policy: {name}")
     visiting: set[str] = set()
     visited: set[str] = set()

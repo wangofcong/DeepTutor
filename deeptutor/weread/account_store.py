@@ -15,6 +15,7 @@ import sqlite3
 from pathlib import Path
 import threading
 from typing import Any
+import uuid
 
 from deeptutor.multi_user.paths import get_owner_secrets_dir
 
@@ -166,6 +167,35 @@ CREATE TABLE IF NOT EXISTS weread_kb_documents (
   indexed_at REAL NOT NULL DEFAULT 0,
   error TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (book_kb_id, doc_id)
+);
+
+-- M5-1: Chrome extension pairing. Tokens are one-time (consumed_at) and
+-- short-lived (expires_at); only their hashes are stored. Devices are the
+-- extension's persistent identity; a raw device key is returned exactly once
+-- at pair time and only its hash is kept in the DB (design §13.1 threat
+-- "扩展 token 泄露": 一次性 token; 仅 localhost; 可撤销).
+CREATE TABLE IF NOT EXISTS weread_extension_tokens (
+  token_id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  username TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT 'user',
+  created_at REAL NOT NULL,
+  expires_at REAL NOT NULL,
+  consumed_at REAL NOT NULL DEFAULT 0,
+  revoked_at REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS weread_extension_devices (
+  device_id TEXT PRIMARY KEY,
+  device_key_hash TEXT NOT NULL UNIQUE,
+  account_id TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT 'user',
+  device_name TEXT NOT NULL DEFAULT '',
+  created_at REAL NOT NULL,
+  last_used_at REAL NOT NULL DEFAULT 0,
+  revoked_at REAL NOT NULL DEFAULT 0
 );
 """
 
@@ -338,6 +368,8 @@ class WereadAccountStore:
                 "weread_book_kbs",
                 "weread_discussions",
                 "weread_jobs",
+                "weread_extension_tokens",
+                "weread_extension_devices",
             ):
                 conn.execute(f"DELETE FROM {table} WHERE account_id = ?", (account_id,))
             conn.commit()
@@ -910,6 +942,200 @@ class WereadAccountStore:
                 "UPDATE weread_kb_documents SET index_state = 'indexed', indexed_at = ?, "
                 "error = '' WHERE book_kb_id = ? AND doc_id = ?",
                 [(indexed_at, book_kb_id, doc_id) for doc_id in doc_ids],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+    # -- Chrome extension pairing (M5-1) -------------------------------------
+
+    def issue_extension_token(
+        self,
+        account_id: str,
+        *,
+        token_hash: str,
+        expires_at: float,
+        username: str = "",
+        role: str = "user",
+    ) -> dict[str, Any]:
+        """Record a one-time pairing token (hash only) for the account.
+
+        ``username``/``role`` are captured at issue time from the authenticated
+        session so the extension's device row can rebuild the exact user
+        identity at pair time (works even when AUTH_ENABLED=false).
+        """
+        self._init()
+        conn = self.connect()
+        try:
+            token_id = f"wxt_{uuid.uuid4().hex[:12]}"
+            conn.execute(
+                "INSERT INTO weread_extension_tokens (token_id, account_id, token_hash, "
+                "username, role, created_at, expires_at, consumed_at, revoked_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)",
+                (token_id, account_id, token_hash, username, role, now(), expires_at),
+            )
+            conn.commit()
+            return {
+                "token_id": token_id,
+                "account_id": account_id,
+                "username": username,
+                "role": role,
+                "created_at": now(),
+                "expires_at": expires_at,
+                "consumed_at": 0,
+                "revoked_at": 0,
+            }
+        finally:
+            conn.close()
+
+    def consume_extension_token(self, token_hash: str, *, at: float) -> dict[str, Any] | None:
+        """Atomically consume a one-time token.
+
+        Returns the token row when it exists, is unexpired, unrevoked and
+        unconsumed; consumes it in the same statement. ``None`` for a missing,
+        expired, revoked or already-used token — callers map that to a 401.
+        """
+        self._init()
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM weread_extension_tokens WHERE token_hash = ? "
+                "AND consumed_at = 0 AND revoked_at = 0 AND expires_at > ?",
+                (token_hash, at),
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "UPDATE weread_extension_tokens SET consumed_at = ? WHERE token_id = ?",
+                (at, row["token_id"]),
+            )
+            conn.commit()
+            return dict(row)
+        finally:
+            conn.close()
+
+    def purge_extension_tokens(self, account_id: str) -> None:
+        """Delete every pending token for the account (logout path)."""
+        self._init()
+        conn = self.connect()
+        try:
+            conn.execute(
+                "DELETE FROM weread_extension_tokens WHERE account_id = ?", (account_id,)
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def register_extension_device(
+        self,
+        *,
+        device_id: str,
+        device_key_hash: str,
+        account_id: str,
+        username: str,
+        role: str,
+        device_name: str,
+    ) -> dict[str, Any]:
+        """Register a paired extension device (device key hash only)."""
+        self._init()
+        conn = self.connect()
+        try:
+            conn.execute(
+                "INSERT OR IGNORE INTO weread_extension_devices (device_id, device_key_hash, "
+                "account_id, username, role, device_name, created_at, last_used_at, revoked_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)",
+                (
+                    device_id,
+                    device_key_hash,
+                    account_id,
+                    username,
+                    role,
+                    device_name,
+                    now(),
+                ),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM weread_extension_devices WHERE device_key_hash = ?",
+                (device_key_hash,),
+            ).fetchone()
+            return dict(row)
+        finally:
+            conn.close()
+
+    def get_extension_device_by_key_hash(
+        self, device_key_hash: str,
+    ) -> dict[str, Any] | None:
+        self._init()
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM weread_extension_devices WHERE device_key_hash = ?",
+                (device_key_hash,),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def get_extension_device_by_id(self, device_id: str) -> dict[str, Any] | None:
+        self._init()
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM weread_extension_devices WHERE device_id = ?",
+                (device_id,),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def list_extension_devices(self, account_id: str) -> list[dict[str, Any]]:
+        self._init()
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM weread_extension_devices WHERE account_id = ? "
+                "ORDER BY created_at DESC",
+                (account_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def touch_extension_device(self, device_key_hash: str, *, at: float) -> None:
+        self._init()
+        conn = self.connect()
+        try:
+            conn.execute(
+                "UPDATE weread_extension_devices SET last_used_at = ? WHERE device_key_hash = ?",
+                (at, device_key_hash),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def revoke_extension_device(self, device_id: str, *, at: float) -> None:
+        self._init()
+        conn = self.connect()
+        try:
+            conn.execute(
+                "UPDATE weread_extension_devices SET revoked_at = ? WHERE device_id = ?",
+                (at, device_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def revoke_all_extension_devices(self, account_id: str, *, at: float) -> None:
+        """Revoke every device of an account (logout path; keys stop working)."""
+        self._init()
+        conn = self.connect()
+        try:
+            conn.execute(
+                "UPDATE weread_extension_devices SET revoked_at = ? WHERE account_id = ? "
+                "AND revoked_at = 0",
+                (at, account_id),
             )
             conn.commit()
         finally:

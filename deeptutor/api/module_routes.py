@@ -14,6 +14,9 @@ def mount_module_routes(app: FastAPI, loader: RouterLoader) -> None:
         "authenticated": [Depends(require_auth)],
         "learning": [Depends(require_learning_surface)],
         "admin": [Depends(require_admin)],
+        # "extension" routers authenticate per-endpoint (device keys / one-time
+        # tokens) because the Chrome extension carries no browser session.
+        "extension": [],
     }
     routes = [
         route

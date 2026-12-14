@@ -6978,5 +6978,17 @@
   "WeRead · Other books": "微信读书 · 其他书",
   "WeRead · Books": "微信读书 · 书籍",
   "WeRead book knowledge bases": "微信读书书级知识库",
-  "A per-book knowledge base indexes only your own highlights, thoughts, discussions and notes.": "书级知识库只索引你自己的划线、想法、讨论和笔记。"
+  "A per-book knowledge base indexes only your own highlights, thoughts, discussions and notes.": "书级知识库只索引你自己的划线、想法、讨论和笔记。",
+  "Discussions": "讨论",
+  "Chrome extension": "Chrome 扩展",
+  "Chrome extension is disabled.": "Chrome 扩展未启用。",
+  "Enable it in the WeRead settings.": "请在微信读书设置中启用它。",
+  "Send a WeRead passage to the local DeepTutor from the Chrome extension.": "从 Chrome 扩展将微信读书中选中的片段发送到本机 DeepTutor。",
+  "One-time token": "一次性令牌",
+  "Token copied.": "令牌已复制。",
+  "This token is single-use and expires in 10 minutes.": "该令牌仅限一次性使用，10 分钟内有效。",
+  "Generate pairing token": "生成配对令牌",
+  "Revoke all": "全部撤销",
+  "No paired devices yet.": "暂无已配对的设备。",
+  "Copy failed.": "复制失败。"
 }

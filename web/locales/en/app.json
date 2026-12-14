@@ -6979,5 +6979,17 @@
   "WeRead · Other books": "WeRead · Other books",
   "WeRead · Books": "WeRead · Books",
   "WeRead book knowledge bases": "WeRead book knowledge bases",
-  "A per-book knowledge base indexes only your own highlights, thoughts, discussions and notes.": "A per-book knowledge base indexes only your own highlights, thoughts, discussions and notes."
+  "A per-book knowledge base indexes only your own highlights, thoughts, discussions and notes.": "A per-book knowledge base indexes only your own highlights, thoughts, discussions and notes.",
+  "Discussions": "Discussions",
+  "Chrome extension": "Chrome extension",
+  "Chrome extension is disabled.": "Chrome extension is disabled.",
+  "Enable it in the WeRead settings.": "Enable it in the WeRead settings.",
+  "Send a WeRead passage to the local DeepTutor from the Chrome extension.": "Send a WeRead passage to the local DeepTutor from the Chrome extension.",
+  "One-time token": "One-time token",
+  "Token copied.": "Token copied.",
+  "This token is single-use and expires in 10 minutes.": "This token is single-use and expires in 10 minutes.",
+  "Generate pairing token": "Generate pairing token",
+  "Revoke all": "Revoke all",
+  "No paired devices yet.": "No paired devices yet.",
+  "Copy failed.": "Copy failed."
 }

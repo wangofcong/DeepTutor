@@ -6948,5 +6948,17 @@
   "partners.invocationDeclined": "Odrzucono",
   "Edit materials": "Edytuj materiały",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Zmiany zaczną obowiązywać od następnej tury. Moduły i postęp pozostają bez zmian.",
-  "Some attached materials are no longer available and will be removed when you save:": "Niektóre dołączone materiały nie są już dostępne i zostaną usunięte po zapisaniu:"
+  "Some attached materials are no longer available and will be removed when you save:": "Niektóre dołączone materiały nie są już dostępne i zostaną usunięte po zapisaniu:",
+  "Discussions": "Dyskusje",
+  "Chrome extension": "Rozszerzenie Chrome",
+  "Chrome extension is disabled.": "Rozszerzenie Chrome jest wyłączone.",
+  "Enable it in the WeRead settings.": "Włącz je w ustawieniach WeRead.",
+  "Send a WeRead passage to the local DeepTutor from the Chrome extension.": "Wyślij zaznaczony fragment w WeRead do lokalnego DeepTutor z rozszerzenia Chrome.",
+  "One-time token": "Token jednorazowy",
+  "Token copied.": "Token skopiowany.",
+  "This token is single-use and expires in 10 minutes.": "Ten token jest jednorazowy i wygasa po 10 minutach.",
+  "Generate pairing token": "Wygeneruj token parowania",
+  "Revoke all": "Cofnij wszystkie",
+  "No paired devices yet.": "Brak sparowanych urządzeń.",
+  "Copy failed.": "Kopiowanie nie powiodło się."
 }

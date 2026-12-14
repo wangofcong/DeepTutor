@@ -367,3 +367,52 @@ export function parseWereadUrl(input: string): string | null {
   );
   return match ? match[1] : null;
 }
+
+// -- Chrome extension pairing (M5-1) ----------------------------------------
+
+export interface WereadExtensionDevice {
+  device_id: string;
+  account_id: string;
+  username: string;
+  device_name: string;
+  created_at: number;
+  last_used_at: number;
+  revoked_at: number;
+}
+
+export interface WereadExtensionToken {
+  token: string;
+  expires_in: number;
+  content_mode: string;
+}
+
+export function wereadCreateExtensionToken(): Promise<WereadExtensionToken> {
+  return post(
+    "/extension/tokens",
+    undefined,
+    "Failed to create the Chrome extension token",
+  );
+}
+
+export function wereadListExtensionDevices(): Promise<{
+  devices: WereadExtensionDevice[];
+  count: number;
+}> {
+  return get("/extension/devices", "Failed to list extension devices");
+}
+
+export function wereadRevokeExtensionDevice(deviceId: string): Promise<{
+  ok: boolean;
+  device_id: string;
+}> {
+  return del(
+    `/extension/devices/${encodeURIComponent(deviceId)}`,
+    "Failed to revoke the extension device",
+  );
+}
+
+export function wereadRevokeAllExtensionDevices(): Promise<{
+  ok: boolean;
+}> {
+  return del("/extension/devices", "Failed to revoke extension devices");
+}

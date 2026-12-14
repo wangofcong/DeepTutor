@@ -6912,5 +6912,17 @@
   "partners.invocationDeclined": "Elutasítva",
   "Edit materials": "Anyagok szerkesztése",
   "Changes apply from the next turn. Modules and progress are unchanged.": "A módosítások a következő körben lépnek életbe. A modulok és a haladás változatlan marad.",
-  "Some attached materials are no longer available and will be removed when you save:": "Néhány csatolt anyag már nem érhető el, és mentéskor eltávolításra kerül:"
+  "Some attached materials are no longer available and will be removed when you save:": "Néhány csatolt anyag már nem érhető el, és mentéskor eltávolításra kerül:",
+  "Discussions": "Beszélgetések",
+  "Chrome extension": "Chrome-bővítmény",
+  "Chrome extension is disabled.": "A Chrome-bővítmény le van tiltva.",
+  "Enable it in the WeRead settings.": "Engedélyezze a WeRead beállításaiban.",
+  "Send a WeRead passage to the local DeepTutor from the Chrome extension.": "Küldjön egy WeRead-ből kiválasztott részletet a helyi DeepTutor-nak a Chrome-bővítményből.",
+  "One-time token": "Egyszer használatos token",
+  "Token copied.": "Token másolva.",
+  "This token is single-use and expires in 10 minutes.": "Ez a token csak egyszer használható, és 10 perc alatt lejár.",
+  "Generate pairing token": "Párosítási token létrehozása",
+  "Revoke all": "Összes visszavonása",
+  "No paired devices yet.": "Még nincsenek párosított eszközök.",
+  "Copy failed.": "A másolás nem sikerült."
 }

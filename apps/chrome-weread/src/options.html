@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>发送到 DeepTutor — 设置</title>
+    <style>
+      body {
+        font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        max-width: 520px;
+        margin: 32px auto;
+        padding: 0 16px;
+        color: #1f2328;
+      }
+      h1 { font-size: 18px; }
+      p.hint { color: #57606a; font-size: 13px; line-height: 1.6; }
+      label { display: block; margin: 14px 0 4px; font-size: 13px; font-weight: 600; }
+      input {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 8px 10px;
+        border: 1px solid #d0d7de;
+        border-radius: 6px;
+        font-size: 14px;
+      }
+      .row { display: flex; gap: 8px; margin-top: 18px; }
+      button {
+        padding: 8px 14px;
+        border-radius: 6px;
+        border: 1px solid #d0d7de;
+        background: #f6f8fa;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      button.primary { background: #1f883d; border-color: #1f883d; color: #fff; }
+      button.danger { background: #d1242f; border-color: #d1242f; color: #fff; }
+      button:disabled { opacity: 0.6; cursor: default; }
+      #status { margin-top: 18px; font-size: 13px; white-space: pre-line; }
+      .ok { color: #1f883d; }
+      .err { color: #d1242f; }
+    </style>
+  </head>
+  <body>
+    <h1>发送到 DeepTutor</h1>
+    <p class="hint">
+      在微信读书阅读页复制选中文字，然后右键「发送到 DeepTutor」，把选中片段
+      发送到本机的 DeepTutor（仅 localhost）。先在 DeepTutor 网页的
+      “微信读书 → Chrome 扩展”里生成一次性令牌，再在这里配对。
+    </p>
+
+    <label for="baseUrl">DeepTutor 地址</label>
+    <input id="baseUrl" type="url" placeholder="http://127.0.0.1:8001" />
+
+    <label for="token">一次性配对令牌</label>
+    <input id="token" type="password" placeholder="在 DeepTutor 网页生成的一次性令牌" autocomplete="off" />
+
+    <label for="deviceName">设备名称（可选）</label>
+    <input id="deviceName" type="text" placeholder="Chrome" maxlength="80" />
+
+    <div class="row">
+      <button id="pairBtn" class="primary">配对</button>
+      <button id="checkBtn">检查状态</button>
+      <button id="unpairBtn" class="danger">取消配对</button>
+    </div>
+
+    <div id="status"></div>
+
+    <script src="core.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

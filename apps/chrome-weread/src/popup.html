@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>发送到 DeepTutor</title>
+    <style>
+      body {
+        font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        width: 300px;
+        margin: 0;
+        padding: 14px;
+        color: #1f2328;
+        font-size: 13px;
+      }
+      h1 { font-size: 15px; margin: 0 0 8px; }
+      #hint { color: #57606a; line-height: 1.5; margin: 0 0 12px; }
+      #quote {
+        background: #f6f8fa;
+        border: 1px solid #d0d7de;
+        border-radius: 6px;
+        padding: 8px;
+        max-height: 90px;
+        overflow: auto;
+        margin: 0 0 12px;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      button {
+        width: 100%;
+        padding: 9px 0;
+        border-radius: 6px;
+        border: 1px solid #d0d7de;
+        background: #f6f8fa;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      button.primary { background: #1f883d; border-color: #1f883d; color: #fff; margin-bottom: 8px; }
+      button:disabled { opacity: 0.6; cursor: default; }
+      #status { margin-top: 10px; font-size: 12px; white-space: pre-line; }
+      .ok { color: #1f883d; }
+      .err { color: #d1242f; }
+      a { color: #0969da; text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <h1>发送到 DeepTutor</h1>
+    <p id="hint">在微信读书阅读页复制选中文字后，点击下方按钮发送到本机 DeepTutor。</p>
+    <div id="quote">（未检测到复制内容）</div>
+    <button id="sendBtn" class="primary" disabled>发送到 DeepTutor</button>
+    <button id="settingsBtn">打开扩展设置</button>
+    <div id="status"></div>
+    <script src="core.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

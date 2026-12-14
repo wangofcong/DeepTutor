@@ -6912,5 +6912,17 @@
   "partners.invocationDeclined": "已拒絕",
   "Edit materials": "編輯資料",
   "Changes apply from the next turn. Modules and progress are unchanged.": "修改從下一輪開始生效，既有模組與學習進度不受影響。",
-  "Some attached materials are no longer available and will be removed when you save:": "以下已掛資料目前無法使用，儲存後將被移除："
+  "Some attached materials are no longer available and will be removed when you save:": "以下已掛資料目前無法使用，儲存後將被移除：",
+  "Discussions": "討論",
+  "Chrome extension": "Chrome 擴充功能",
+  "Chrome extension is disabled.": "Chrome 擴充功能未啟用。",
+  "Enable it in the WeRead settings.": "請在微信讀書設定中啟用它。",
+  "Send a WeRead passage to the local DeepTutor from the Chrome extension.": "從 Chrome 擴充功能將微信讀書中選取的段落傳送到本機 DeepTutor。",
+  "One-time token": "一次性令牌",
+  "Token copied.": "令牌已複製。",
+  "This token is single-use and expires in 10 minutes.": "此令牌僅限一次性使用，10 分鐘內有效。",
+  "Generate pairing token": "產生配對令牌",
+  "Revoke all": "全部撤銷",
+  "No paired devices yet.": "尚無已配對的裝置。",
+  "Copy failed.": "複製失敗。"
 }

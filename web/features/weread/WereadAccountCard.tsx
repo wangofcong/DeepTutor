@@ -11,6 +11,7 @@ import {
   type WereadStatus,
 } from "@/lib/weread-api";
 import { WereadLoginDialog } from "./WereadLoginDialog";
+import { WereadExtensionPanel } from "./WereadExtensionPanel";
 
 /**
  * Connection card for the WeRead companion: shows account state and drives the
@@ -146,6 +147,10 @@ export function WereadAccountCard() {
           {t("Loading…")}
         </p>
       )}
+
+      <WereadExtensionPanel
+        extensionEnabled={Boolean(status?.capabilities?.extension)}
+      />
 
       {showLogin && (
         <WereadLoginDialog

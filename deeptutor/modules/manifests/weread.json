@@ -12,7 +12,8 @@
   "paths": [
     "deeptutor/weread",
     "deeptutor/capabilities/weread",
-    "deeptutor/api/routers/weread.py"
+    "deeptutor/api/routers/weread.py",
+    "deeptutor/api/routers/weread_extension.py"
   ],
   "capabilities": {},
   "loops": {
@@ -53,6 +54,17 @@
       },
       "auth": "learning",
       "order": 660
+    },
+    {
+      "reference": "deeptutor.api.routers.weread_extension:router",
+      "options": {
+        "prefix": "/api/weread/extension",
+        "tags": [
+          "weread"
+        ]
+      },
+      "auth": "extension",
+      "order": 659
     }
   ],
   "commands": [],

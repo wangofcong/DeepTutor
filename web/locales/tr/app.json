@@ -6912,5 +6912,17 @@
   "partners.invocationDeclined": "Reddedildi",
   "Edit materials": "Materyalleri düzenle",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Değişiklikler bir sonraki turdan itibaren geçerli olur. Modüller ve ilerleme değişmez.",
-  "Some attached materials are no longer available and will be removed when you save:": "Bazı ekli materyaller artık kullanılamıyor ve kaydettiğinizde kaldırılacak:"
+  "Some attached materials are no longer available and will be removed when you save:": "Bazı ekli materyaller artık kullanılamıyor ve kaydettiğinizde kaldırılacak:",
+  "Discussions": "Tartışmalar",
+  "Chrome extension": "Chrome uzantısı",
+  "Chrome extension is disabled.": "Chrome uzantısı devre dışı.",
+  "Enable it in the WeRead settings.": "WeRead ayarlarında etkinleştirin.",
+  "Send a WeRead passage to the local DeepTutor from the Chrome extension.": "Chrome uzantısından WeRead'de seçtiğiniz bir parçayı yerel DeepTutor'a gönderin.",
+  "One-time token": "Tek kullanımlık jeton",
+  "Token copied.": "Jeton kopyalandı.",
+  "This token is single-use and expires in 10 minutes.": "Bu jeton tek kullanımlıktır ve 10 dakika içinde geçerliliğini yitirir.",
+  "Generate pairing token": "Eşleştirme jetonu oluştur",
+  "Revoke all": "Tümünü iptal et",
+  "No paired devices yet.": "Henüz eşleştirilmiş cihaz yok.",
+  "Copy failed.": "Kopyalama başarısız oldu."
 }

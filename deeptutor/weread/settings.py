@@ -79,3 +79,8 @@ def save_settings(patch: dict[str, Any]) -> dict[str, Any]:
 
 def is_enabled() -> bool:
     return bool(load_settings().get("enabled", False))
+
+
+def extension_enabled() -> bool:
+    """The Chrome-extension bridge (M5-1) is opt-in, default off (design §16)."""
+    return bool(load_settings().get("extension_enabled", False))

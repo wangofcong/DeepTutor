@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "发送到 DeepTutor",
+  "version": "0.1.0",
+  "description": "在微信读书选中并复制文字，一键发送到本机 DeepTutor（仅 localhost，一次性令牌配对，可随时撤销）。",
+  "permissions": [
+    "contextMenus",
+    "storage",
+    "notifications"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://weread.qq.com/*"
+  ],
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "classic"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://weread.qq.com/*"
+      ],
+      "js": [
+        "src/core.js",
+        "src/content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "action": {
+    "default_popup": "src/popup.html",
+    "default_title": "发送到 DeepTutor"
+  },
+  "options_page": "src/options.html",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
