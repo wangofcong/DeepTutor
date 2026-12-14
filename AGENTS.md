@@ -60,8 +60,11 @@ capability-owned: `CONFIGURABLE_BUILTIN_TOOL_NAMES` declares the context-gated
 surface, while `deeptutor/agents/_shared/tool_composition.py` owns the mount
 rules (`ToolMountFlags`) and the always-available workspace tools. Examples
 include `rag`, memory and notebook tools, `read_skill`, deferred MCP/CLI tools,
-`exec`, `ask_user`, and mastery navigation. `--tool` selects from the
-user-toggleable whitelist; it does not bypass context or capability gates.
+`exec`, `ask_user`, and mastery navigation. Capability-owned tools — such as the
+`weread_*` shelf/TOC/notes/recent-selections/KB-overview tools in
+`deeptutor/capabilities/weread/tools.py` — mount only when their capability owns
+the turn. `--tool` selects from the user-toggleable whitelist; it does not
+bypass context or capability gates.
 
 ### Level 2 — Capabilities
 
@@ -79,11 +82,14 @@ Multi-stage pipelines that own the turn:
 | `mastery_path`   | responding (Guided Learning — chat loop + mastery tools, gated per topic type) |
 | `immersive_reading` | responding (document- or timestamp-grounded media reading loop) |
 | `video_lesson`   | code_generation → render_check → render_output (Remotion lesson played live in the browser, with TTS narration) |
+| `weread`         | responding (chat loop + WeRead shelf/TOC/notes/per-book-KB tools, gated on a WeRead selection or book) |
 
 All capabilities converge on `emit_capability_result()` in
 `deeptutor/agents/_shared/capability_result.py` so every turn emits the same envelope
 (response payload + `cost_summary` from `UsageTracker`). Status copy and
-prompts are i18n'd via `capabilities/prompts/{en,zh}/<name>.yaml`.
+prompts are i18n'd via `capabilities/prompts/{en,zh}/<name>.yaml`; per-capability
+prompt files (e.g. `deeptutor/capabilities/weread/prompts/{en,zh}/system.md`)
+follow the `deeptutor/capabilities/<name>/prompts/{en,zh}/` convention.
 
 ## CLI Usage
 

@@ -23,6 +23,7 @@ import asyncio
 import json
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 sys.path.insert(0, "/home/wc/project/DeepTutor")
@@ -419,6 +420,37 @@ def test_delete_removes_kb_keeps_sources(tmp_path) -> None:
     assert svc.delete(ACCOUNT, BOOK) is False
 
 
+def test_generated_kb_rejects_manual_uploads(tmp_path) -> None:
+    """M3 acceptance 8: a ``weread_book`` KB is generated/read-only — the upload
+    path refuses user files (``generated_kb_read_only``), so a PDF or a whole
+    book can never be stuffed into it (design §8.6.2, §13.2)."""
+    from deeptutor.knowledge.kb_types import is_connected_kb, is_generated_kb
+
+    store = _store()
+    _seed_book(store)
+    _seed_highlight(store)
+    svc = _service(tmp_path)
+    _run(svc.sync_book(ACCOUNT, BOOK))
+
+    kb_id = svc.kb_id_for(ACCOUNT, BOOK)
+    config = json.loads(
+        (tmp_path / "kbs" / "kb_config.json").read_text(encoding="utf-8")
+    )
+    entry = config["knowledge_bases"][kb_id]
+    # The KB is generated (system-managed) — never a connected pointer.
+    assert is_generated_kb(entry)
+    assert not is_connected_kb(entry)
+
+    # The knowledge router guard maps the same predicate to a 409.
+    from deeptutor.api.routers.knowledge import _assert_not_generated_kb
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc:
+        _assert_not_generated_kb(kb_id, entry)
+    assert exc.value.status_code == 409
+    assert "generated_kb_read_only" in str(exc.value.detail)
+
+
 def test_update_settings_toggles_discussion_indexing(tmp_path) -> None:
     store = _store()
     _seed_book(store)
@@ -693,12 +725,6 @@ def test_api_selection_delete_notifies_kb(tmp_path, monkeypatch) -> None:
 
 
 if __name__ == "__main__":
-    base = Path(tempfile.mkdtemp(prefix="weread_m3_"))
-    db_path = base / "weread.sqlite3"
-    WereadAccountStore.__init__ = lambda self, _db_path=None: _PRISTINE_INIT(
-        self, db_path=db_path
-    )
-
     import deeptutor.weread.settings as wsettings
     from deeptutor.weread.kb_index import WereadKbIndexer
 
@@ -712,25 +738,51 @@ if __name__ == "__main__":
         def setattr(self, target, name, value):
             setattr(target, name, value)
 
-    try:
-        test_doc_ids_and_paths()
-        test_highlight_doc_primary_with_quote()
-        test_discussion_doc_secondary_and_truncated()
-        test_book_meta_doc_has_no_chapter_text()
-        test_long_quote_is_split_but_never_extended()
-        test_absent_when_book_has_no_user_content(base)
-        test_lazy_create_on_first_highlight(base)
-        test_incremental_sync_adds_only_new_docs(base)
-        test_deletion_removes_doc_and_ledger(base)
-        test_explicit_create_on_empty_book(base)
-        test_delete_removes_kb_keeps_sources(base)
-        test_update_settings_toggles_discussion_indexing(base)
-        test_debounce_scheduling_and_drain(base)
-        test_recorder_extracts_binding_and_persists(base)
-        test_recorder_through_event_bus(base)
-        test_api_book_kb_lifecycle(base, _MP())
-        test_api_discussions_list_and_delete(base, _MP())
-        test_api_selection_delete_notifies_kb(base, _MP())
-        print("ALL WEREAD M3 TESTS PASS")
-    finally:
-        WereadAccountStore.__init__ = _PRISTINE_INIT
+    # Each case gets a fresh temp DB (mirrors the pytest autouse fixture) so the
+    # doc-builder tests that seed highlights/discussions cannot pollute the
+    # shared shelf state of the lifecycle tests that follow.
+    cases = [
+        lambda base: test_doc_ids_and_paths(),
+        lambda base: test_highlight_doc_primary_with_quote(),
+        lambda base: test_discussion_doc_secondary_and_truncated(),
+        lambda base: test_book_meta_doc_has_no_chapter_text(),
+        lambda base: test_long_quote_is_split_but_never_extended(),
+        test_absent_when_book_has_no_user_content,
+        test_lazy_create_on_first_highlight,
+        test_incremental_sync_adds_only_new_docs,
+        test_deletion_removes_doc_and_ledger,
+        test_explicit_create_on_empty_book,
+        test_delete_removes_kb_keeps_sources,
+        test_generated_kb_rejects_manual_uploads,
+        test_update_settings_toggles_discussion_indexing,
+        test_debounce_scheduling_and_drain,
+        test_recorder_extracts_binding_and_persists,
+        test_recorder_through_event_bus,
+        lambda base: test_api_book_kb_lifecycle(base, _MP()),
+        lambda base: test_api_discussions_list_and_delete(base, _MP()),
+        lambda base: test_api_selection_delete_notifies_kb(base, _MP()),
+    ]
+    failures = 0
+    for case in cases:
+        base = Path(tempfile.mkdtemp(prefix="weread_m3_"))
+        WereadAccountStore.__init__ = lambda self, _db_path=None, __db=base / "weread.sqlite3": _PRISTINE_INIT(
+            self, db_path=__db
+        )
+        name = getattr(case, "__name__", "case")
+        try:
+            case(base)
+            print(f"PASS {name}")
+        except Exception:
+            failures += 1
+            print(f"FAIL {name}")
+            traceback.print_exc()
+        finally:
+            # Mirror the pytest autouse fixture: no pending KB-sync entry may
+            # leak into the next case (the recorder/debounce tests schedule
+            # syncs that never drain).
+            from deeptutor.weread.book_kb import clear_kb_syncs
+
+            clear_kb_syncs()
+            WereadAccountStore.__init__ = _PRISTINE_INIT
+    print(f"\n{len(cases) - failures}/{len(cases)} passed")
+    raise SystemExit(1 if failures else 0)
