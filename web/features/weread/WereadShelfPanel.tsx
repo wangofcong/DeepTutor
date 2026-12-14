@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { BookOpen, RefreshCw, Search, Loader2 } from "lucide-react";
+import { BookOpen, ChevronDown, RefreshCw, Search, Loader2 } from "lucide-react";
 
 import { READING_MATERIALS } from "@/lib/learning-routes";
 import {
@@ -12,6 +12,7 @@ import {
   wereadSyncShelf,
   type WereadBook,
 } from "@/lib/weread-api";
+import { WereadBookKbPanel } from "./WereadBookKbPanel";
 
 /**
  * The user's WeRead bookshelf. Open a book by creating/activating its
@@ -25,6 +26,7 @@ export function WereadShelfPanel() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
+  const [expandedKb, setExpandedKb] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (search = "") => {
@@ -118,8 +120,9 @@ export function WereadShelfPanel() {
           books.map((book) => (
             <div
               key={book.book_id}
-              className="flex items-center gap-3 rounded-lg border border-[var(--border)] p-2.5"
+              className="rounded-lg border border-[var(--border)] p-2.5"
             >
+              <div className="flex items-center gap-3">
               {book.cover_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -146,6 +149,31 @@ export function WereadShelfPanel() {
               >
                 {opening === book.book_id ? t("Opening…") : t("Open")}
               </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setExpandedKb((id) => (id === book.book_id ? null : book.book_id))
+                }
+                aria-expanded={expandedKb === book.book_id}
+                aria-label={t("Per-book knowledge base")}
+                title={t("Per-book knowledge base")}
+                className={`shrink-0 rounded-lg border px-2 py-1.5 text-[11px] font-medium disabled:opacity-50 ${
+                  expandedKb === book.book_id
+                    ? "border-[var(--primary)] text-[var(--primary)]"
+                    : "border-[var(--border)] text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+                }`}
+              >
+                <ChevronDown
+                  size={12}
+                  className={`transition-transform ${expandedKb === book.book_id ? "rotate-180" : ""}`}
+                />
+              </button>
+              </div>
+              {expandedKb === book.book_id && (
+                <div className="px-1 pb-1 pt-2">
+                  <WereadBookKbPanel bookId={book.book_id} bookTitle={book.title} />
+                </div>
+              )}
             </div>
           ))
         )}

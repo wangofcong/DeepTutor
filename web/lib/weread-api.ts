@@ -67,9 +67,31 @@ export interface WereadSelection {
 
 export interface WereadBookKb {
   book_kb_id: string | null;
+  kb_id?: string;
+  kb_name?: string;
+  web_book_id?: string;
+  title?: string;
   status: string;
   counts: Record<string, number>;
   last_indexed_at: number;
+  auto_index_discussions?: boolean;
+  error?: string;
+}
+
+export interface WereadDiscussion {
+  discussion_id: string;
+  account_id: string;
+  web_book_id: string;
+  chapter_id: string;
+  chapter_title: string;
+  question: string;
+  answer: string;
+  created_at: number;
+}
+
+export interface WereadBookKbPage {
+  book_kbs: WereadBookKb[];
+  count: number;
 }
 
 export interface WereadShelfPage {
@@ -132,6 +154,18 @@ function post<T>(path: string, body?: unknown, fallback = "Request failed"): Pro
 
 function del<T>(path: string, fallback = "Request failed"): Promise<T> {
   return parse<T>(path, { method: "DELETE" }, fallback);
+}
+
+function patch<T>(path: string, body?: unknown, fallback = "Request failed"): Promise<T> {
+  return parse<T>(
+    path,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    },
+    fallback,
+  );
 }
 
 export function wereadStatus(): Promise<WereadStatus> {
@@ -259,6 +293,71 @@ export function wereadDeleteSelection(selectionId: string): Promise<{ ok: boolea
 
 export function wereadBookKb(bookId: string): Promise<WereadBookKb> {
   return get(`/books/${encodeURIComponent(bookId)}/kb`, "Failed to read the book KB");
+}
+
+export function wereadCreateBookKb(bookId: string): Promise<WereadBookKb> {
+  return post(
+    `/books/${encodeURIComponent(bookId)}/kb`,
+    undefined,
+    "Failed to create the book KB",
+  );
+}
+
+export function wereadSyncBookKb(bookId: string): Promise<WereadBookKb> {
+  return post(
+    `/books/${encodeURIComponent(bookId)}/kb/sync`,
+    undefined,
+    "Failed to sync the book KB",
+  );
+}
+
+export function wereadRebuildBookKb(bookId: string): Promise<WereadBookKb> {
+  return post(
+    `/books/${encodeURIComponent(bookId)}/kb/rebuild`,
+    undefined,
+    "Failed to rebuild the book KB",
+  );
+}
+
+export function wereadUpdateBookKbSettings(
+  bookId: string,
+  settings: { auto_index_discussions?: boolean },
+): Promise<WereadBookKb> {
+  return patch(
+    `/books/${encodeURIComponent(bookId)}/kb`,
+    settings,
+    "Failed to update the book KB settings",
+  );
+}
+
+export function wereadDeleteBookKb(bookId: string): Promise<{
+  ok: boolean;
+  book_kb_id: string | null;
+  status: string;
+}> {
+  return del(
+    `/books/${encodeURIComponent(bookId)}/kb`,
+    "Failed to delete the book KB",
+  );
+}
+
+export function wereadListBookKbs(): Promise<WereadBookKbPage> {
+  return get("/book-kbs", "Failed to list the book KBs");
+}
+
+export function wereadListDiscussions(params: {
+  book_id?: string;
+  limit?: number;
+} = {}): Promise<{ discussions: WereadDiscussion[]; count: number }> {
+  const search = new URLSearchParams();
+  if (params.book_id) search.set("book_id", params.book_id);
+  if (params.limit) search.set("limit", String(params.limit));
+  const query = search.toString();
+  return get(`/discussions${query ? `?${query}` : ""}`, "Failed to load discussions");
+}
+
+export function wereadDeleteDiscussion(discussionId: string): Promise<{ ok: boolean }> {
+  return del(`/discussions/${encodeURIComponent(discussionId)}`, "Failed to delete the discussion");
 }
 
 /** Extract a 24-char WeRead reader URL id from a pasted weread.qq.com link. */

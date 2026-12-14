@@ -305,6 +305,8 @@ def test_lazy_create_on_first_highlight(tmp_path) -> None:
 
     kb = store.get_book_kb(ACCOUNT, BOOK)
     assert kb["status"] == "ready"
+    # Display name is the 《书名》, the registered KB id stays stable.
+    assert kb["kb_name"] == "《测试书》"
     counts = json.loads(kb["counts_json"])
     assert counts["highlights"] == 1
     assert counts["book"] == 1
@@ -384,6 +386,12 @@ def test_explicit_create_on_empty_book(tmp_path) -> None:
     counts = svc.get_status(ACCOUNT, BOOK)["counts"]
     assert counts["documents"] == 1
     assert counts["book"] == 1
+    # /book-kbs listing carries the display name and the shelf title.
+    rows = svc.list_for_account(ACCOUNT)
+    assert len(rows) == 1
+    assert rows[0]["kb_name"] == "《测试书》"
+    assert rows[0]["title"] == "测试书"
+    assert rows[0]["book_kb_id"] == kb_id
 
 
 def test_delete_removes_kb_keeps_sources(tmp_path) -> None:

@@ -154,7 +154,13 @@ class WereadBookKbService:
         return self._row_view(kb)
 
     def list_for_account(self, account_id: str) -> list[dict[str, Any]]:
-        return [self._row_view(kb) for kb in self.store.list_book_kbs(account_id)]
+        rows: list[dict[str, Any]] = []
+        for kb in self.store.list_book_kbs(account_id):
+            view = self._row_view(kb)
+            book = self.store.get_book(account_id, view["web_book_id"])
+            view["title"] = str((book or {}).get("title") or "")
+            rows.append(view)
+        return rows
 
     @staticmethod
     def _row_view(kb: dict[str, Any]) -> dict[str, Any]:
@@ -480,7 +486,7 @@ class WereadBookKbService:
                 "account_id": account_id,
                 "web_book_id": web_book_id,
                 "material_id": material_id,
-                "kb_name": kb_id,
+                "kb_name": f"《{str(book.get('title') or web_book_id)[:80]}》",
                 "status": "building",
                 "auto_index_discussions": 1,
                 "counts_json": {},
@@ -489,6 +495,13 @@ class WereadBookKbService:
                 "created_at": now(),
                 "updated_at": now(),
             }
+            self.store.upsert_book_kb(kb)
+
+        # Refresh the display name so an existing row (or a re-title) shows the
+        # current 《书名》 (design §10.4), never the raw ``weread_book_`` id.
+        display = f"《{str(book.get('title') or web_book_id)[:80]}》"
+        if kb.get("kb_name") != display:
+            kb = {**kb, "kb_name": display, "updated_at": now()}
             self.store.upsert_book_kb(kb)
 
         validate_knowledge_base_name(kb_id)
