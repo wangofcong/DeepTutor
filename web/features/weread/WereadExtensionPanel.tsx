@@ -12,6 +12,7 @@ import {
   wereadUpdateSettings,
   type WereadExtensionDevice,
 } from "@/lib/weread-api";
+import { copyText } from "@/lib/clipboard";
 import { wereadErrorText } from "./errors";
 
 interface Props {
@@ -85,11 +86,17 @@ export function WereadExtensionPanel({
   const handleCopy = async () => {
     if (!token) return;
     try {
-      await navigator.clipboard.writeText(token);
+      await copyText(token);
       setCopied(true);
+      setError(null);
       window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setError(t("Copy failed."));
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "";
+      setError(
+        /clipboard is not available/i.test(message)
+          ? t("The clipboard is not available in this browser.")
+          : t("Copy failed."),
+      );
     }
   };
 
