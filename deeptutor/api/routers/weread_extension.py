@@ -37,6 +37,7 @@ from deeptutor.weread.account_store import WereadAccountStore, now
 from deeptutor.weread.selection import (
     SelectionIngestService,
     SelectionValidationError,
+    refresh_material,
 )
 from deeptutor.weread.settings import extension_enabled
 
@@ -194,6 +195,47 @@ async def unpair(
         device["account_id"],
     )
     return {"ok": True, "device_id": str(device.get("device_id") or "")}
+
+
+@router.delete("/selections/{selection_id}")
+async def delete_selection(
+    selection_id: str,
+    device: dict[str, Any] = Depends(require_extension_device),
+) -> dict[str, Any]:
+    """Undo: delete a selection this device's account previously sent.
+
+    Owner-checked — a device can only delete its own account's selections.
+    Unknown, already-deleted and foreign selections all answer 404 with the
+    same code so nothing leaks. The reading-material unit text is rebuilt
+    without the removed quote; the per-book KB doc is dropped via the M3 hook
+    (same behavior as the web router's delete).
+    """
+    store = _store()
+    row = store.get_selection(selection_id)
+    if row is None or str(row["account_id"]) != str(device["account_id"]):
+        raise HTTPException(status_code=404, detail="selection_not_found")
+    account_id = str(row["account_id"])
+    book_id = str(row.get("book_id") or "")
+    store.delete_selection(selection_id)
+    if book_id:
+        try:
+            refresh_material(account_id, book_id)
+        except Exception:
+            logger.debug("material refresh skipped after undo", exc_info=True)
+        try:
+            from deeptutor.weread.book_kb import get_book_kb_service
+
+            get_book_kb_service().on_selection_deleted(
+                account_id=account_id, web_book_id=book_id, selection_id=selection_id
+            )
+        except Exception:
+            logger.debug("KB on_selection_deleted skipped after undo", exc_info=True)
+    logger.info(
+        "weread extension undone selection %s for account %s",
+        selection_id,
+        account_id,
+    )
+    return {"ok": True, "selection_id": selection_id}
 
 
 __all__ = [

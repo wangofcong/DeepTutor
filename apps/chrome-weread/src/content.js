@@ -5,8 +5,10 @@
  * It captures a *user-copied* passage (the WeRead reader renders to canvas, so
  * DOM selection is usually empty — the `copy` event's clipboardData is the
  * reliable source, exactly like the M4 desktop bridge). Nothing is ever sent
- * automatically: the background/popup asks this script for the latest capture
- * only after the user explicitly clicks "发送到 DeepTutor".
+ * without an explicit user action: right-click / popup (manual), the **Alt+S
+ * shortcut** (default on), or the optional **copy-then-auto-send** toggle
+ * (default off) which fires after a short debounce. The capture buffer is
+ * one-shot — drained on send — so two triggers can never double-send.
  *
  * This script never injects into or modifies the weread.qq.com page (design
  * §6.4.3 / §6.4.4: 不注入/篡改微信读书页面). It only listens and reads.
@@ -14,9 +16,34 @@
 (function () {
   "use strict";
 
-  // One-shot capture buffer. A copy replaces it; the background/popup drains
-  // it when the user explicitly asks to send.
+  const CAPTURE_TTL_MS = 10 * 60 * 1000; // stale captures expire after 10 min
+  const AUTO_SEND_DELAY_MS = 1200; // debounce so the final passage wins
+  const SEND_MESSAGE = { type: "weread-send-capture" };
+
+  // One-shot capture buffer. A copy replaces it; the background drains it when
+  // the user explicitly sends (shortcut, auto-send, right-click or popup).
   let capture = { quote: "", url: "", chapterTitle: "", at: 0 };
+
+  // Feature toggles, mirrored from chrome.storage.local (options page).
+  let settings = { shortcutSend: true, autoSend: false };
+  let autoSendTimer = null;
+
+  chrome.storage.local.get(
+    { dtWereadShortcutSend: true, dtWereadAutoSend: false },
+    (stored) => {
+      settings.shortcutSend = stored.dtWereadShortcutSend !== false;
+      settings.autoSend = stored.dtWereadAutoSend === true;
+    }
+  );
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    if (changes.dtWereadShortcutSend) {
+      settings.shortcutSend = changes.dtWereadShortcutSend.newValue !== false;
+    }
+    if (changes.dtWereadAutoSend) {
+      settings.autoSend = changes.dtWereadAutoSend.newValue === true;
+    }
+  });
 
   function extractChapterTitle(doc) {
     const primary = doc.querySelector(
@@ -34,6 +61,47 @@
     return "";
   }
 
+  function isCaptureFresh() {
+    return Date.now() - capture.at <= CAPTURE_TTL_MS;
+  }
+
+  function recordCapture(quote, doc) {
+    if (!quote || !quote.trim()) return;
+    capture = {
+      quote: quote.trim(),
+      url: location.href,
+      chapterTitle: extractChapterTitle(doc),
+      at: Date.now(),
+    };
+    if (settings.autoSend) scheduleAutoSend();
+  }
+
+  function scheduleAutoSend() {
+    clearTimeout(autoSendTimer);
+    autoSendTimer = setTimeout(() => {
+      if (
+        settings.autoSend &&
+        capture.quote &&
+        capture.quote.length >= WereadCore.MIN_AUTO_SEND_CHARS &&
+        isCaptureFresh()
+      ) {
+        sendCapture();
+      }
+    }, AUTO_SEND_DELAY_MS);
+  }
+
+  function sendCapture() {
+    // The background drains the one-shot buffer, so a second trigger (e.g. a
+    // shortcut right after an auto-send) finds nothing and becomes a no-op.
+    try {
+      // Consume the response promise so a fire-and-forget message never trips
+      // "The message port closed before a response was received".
+      Promise.resolve(chrome.runtime.sendMessage(SEND_MESSAGE)).catch(() => {});
+    } catch (_err) {
+      /* service worker may be gone; a manual send will retry */
+    }
+  }
+
   // Primary capture path: the user copies a passage (Ctrl+C / right-click
   // copy). clipboardData is readable from the isolated world on the `copy`
   // event, which the M4 desktop bridge proved works on the canvas reader.
@@ -42,12 +110,7 @@
       const text =
         event.clipboardData && event.clipboardData.getData("text/plain");
       if (text && text.trim()) {
-        capture = {
-          quote: text.trim(),
-          url: location.href,
-          chapterTitle: extractChapterTitle(document),
-          at: Date.now(),
-        };
+        recordCapture(text, document);
       }
     } catch (_err) {
       // Ignore read failures; the user can copy again.
@@ -56,6 +119,8 @@
 
   // Fallback for browsers where a plain-text page selection exists (desktop
   // browsers render the book to canvas, but the shelf/TOC pages are DOM).
+  // Selection alone never auto-sends — the user must still press Alt+S (or
+  // send manually) so a mid-drag selection is not pushed accidentally.
   document.addEventListener("mouseup", () => {
     const selection = window.getSelection ? String(window.getSelection()) : "";
     if (selection && selection.trim()) {
@@ -68,17 +133,38 @@
     }
   });
 
+  // Shortcut trigger: Alt+S (no ctrl/meta/shift). Only listens — never
+  // preventDefault, never touches the page.
+  document.addEventListener("keydown", (event) => {
+    if (!settings.shortcutSend) return;
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.code !== "KeyS" && event.key !== "s" && event.key !== "S") return;
+    clearTimeout(autoSendTimer); // explicit send beats a pending auto-send
+    sendCapture();
+  });
+
+  function captureView(fresh) {
+    return {
+      ok: true,
+      quote: fresh ? capture.quote : "",
+      url: fresh ? capture.url : "",
+      chapterTitle: fresh ? capture.chapterTitle : "",
+      hasCapture: fresh && !!capture.quote,
+    };
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message && message.type === "weread-get-capture") {
-      const result = {
-        ok: true,
-        quote: capture.quote,
-        url: capture.url,
-        chapterTitle: capture.chapterTitle,
-        hasCapture: !!capture.quote,
-      };
+      // Drain (one-shot): the caller takes the capture and it is cleared.
+      const result = captureView(isCaptureFresh());
       capture = { quote: "", url: "", chapterTitle: "", at: 0 };
       sendResponse(result);
+      return false;
+    }
+    if (message && message.type === "weread-peek-capture") {
+      // Preview only — leaves the one-shot buffer intact for the actual send.
+      sendResponse(captureView(isCaptureFresh()));
+      return false;
     }
     return true;
   });

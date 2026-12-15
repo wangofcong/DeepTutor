@@ -398,6 +398,105 @@ def test_extension_status_endpoint() -> None:
     assert body["username"] == ACCOUNT
 
 
+# -- selection undo (extension) ----------------------------------------------
+
+def _pair_and_send() -> tuple[str, str]:
+    """Pair a device and send one selection; returns (device_key, selection_id)."""
+    seed_book()
+    device = pair_device(issue_token())
+    status_code, body = send_selection(device["device_key"], selection_payload())
+    assert status_code == 200, body
+    return device["device_key"], body["selection_id"]
+
+
+def test_undo_deletes_own_selection() -> None:
+    device_key, selection_id = _pair_and_send()
+    response = client.delete(
+        f"/api/weread/extension/selections/{selection_id}",
+        headers={"X-Weread-Device-Key": device_key},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ok"] is True
+    assert body["selection_id"] == selection_id
+    store = WereadAccountStore()
+    # Soft-deleted: get_selection (which filters deleted_at = 0) no longer sees it.
+    assert store.get_selection(selection_id) is None
+
+
+def test_undo_requires_device_key() -> None:
+    response = client.delete("/api/weread/extension/selections/sel_x")
+    assert response.status_code == 401
+    assert response.json()["detail"] == "weread_extension_unauthorized"
+
+
+def test_undo_unknown_selection_404() -> None:
+    device_key, _ = _pair_and_send()
+    response = client.delete(
+        "/api/weread/extension/selections/sel_does_not_exist",
+        headers={"X-Weread-Device-Key": device_key},
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "selection_not_found"
+
+
+def test_undo_already_deleted_404() -> None:
+    device_key, selection_id = _pair_and_send()
+    first = client.delete(
+        f"/api/weread/extension/selections/{selection_id}",
+        headers={"X-Weread-Device-Key": device_key},
+    )
+    assert first.status_code == 200
+    second = client.delete(
+        f"/api/weread/extension/selections/{selection_id}",
+        headers={"X-Weread-Device-Key": device_key},
+    )
+    assert second.status_code == 404
+
+
+def test_undo_foreign_selection_404() -> None:
+    """A device can only delete its own account's selections."""
+    global ACTIVE_ACCOUNT
+    seed_book()
+    store = WereadAccountStore()
+    store.upsert_account(
+        OTHER_ACCOUNT,
+        {"display_name": "B", "status": "bound", "session_mode": "http_session"},
+    )
+    store.upsert_book(
+        OTHER_ACCOUNT,
+        {
+            "web_book_id": BOOK,
+            "api_book_id": "",
+            "title": "Book",
+            "web_url": READER_URL,
+            "synced_at": now(),
+        },
+    )
+    device_a = pair_device(issue_token())
+    ACTIVE_ACCOUNT = OTHER_ACCOUNT
+    try:
+        raw_b = issue_token()
+    finally:
+        ACTIVE_ACCOUNT = ACCOUNT
+    response = client.post("/api/weread/extension/pair", json={"token": raw_b})
+    assert response.status_code == 200, response.text
+    device_b = response.json()
+    assert device_b["account_id"] == OTHER_ACCOUNT
+    status_code, body = send_selection(device_b["device_key"], selection_payload())
+    assert status_code == 200, body
+    foreign_id = body["selection_id"]
+
+    response = client.delete(
+        f"/api/weread/extension/selections/{foreign_id}",
+        headers={"X-Weread-Device-Key": device_a["device_key"]},
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "selection_not_found"
+    # The owner's copy is untouched.
+    assert store.get_selection(foreign_id) is not None
+
+
 # -- logout / delete-account purge ------------------------------------------
 
 def test_logout_purges_tokens_and_revokes_devices() -> None:
@@ -467,6 +566,11 @@ def _run_all() -> None:
         test_device_revoke_requires_owner,
         test_self_unpair_revokes_device,
         test_extension_status_endpoint,
+        test_undo_deletes_own_selection,
+        test_undo_requires_device_key,
+        test_undo_unknown_selection_404,
+        test_undo_already_deleted_404,
+        test_undo_foreign_selection_404,
         test_logout_purges_tokens_and_revokes_devices,
         test_delete_account_purges_extension_rows,
     ]

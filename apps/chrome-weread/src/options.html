@@ -23,6 +23,17 @@
         font-size: 14px;
       }
       .row { display: flex; gap: 8px; margin-top: 18px; }
+      .settings { margin-top: 22px; border-top: 1px solid #d0d7de; padding-top: 14px; }
+      .settings h2 { font-size: 14px; margin: 0 0 10px; }
+      label.check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 10px 0;
+        font-size: 13px;
+        font-weight: 400;
+      }
+      label.check input { width: auto; }
       button {
         padding: 8px 14px;
         border-radius: 6px;
@@ -63,6 +74,22 @@
       <button id="pairBtn" class="primary">配对</button>
       <button id="checkBtn">检查状态</button>
       <button id="unpairBtn" class="danger">取消配对</button>
+    </div>
+
+    <div class="settings">
+      <h2>发送方式</h2>
+      <label class="check">
+        <input type="checkbox" id="shortcutSend" />
+        <span>启用快捷键发送（<code>Alt+S</code>）</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="autoSend" />
+        <span>复制后自动发送（默认关）</span>
+      </label>
+      <p class="hint">
+        自动发送：在微信读书阅读页复制选中文字，停顿约 1 秒后自动发送；少于
+        15 字不发送。误发可在系统通知或插件弹窗里撤销。
+      </p>
     </div>
 
     <div id="status"></div>

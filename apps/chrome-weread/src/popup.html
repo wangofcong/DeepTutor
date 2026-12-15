@@ -40,13 +40,34 @@
       .ok { color: #1f883d; }
       .err { color: #d1242f; }
       a { color: #0969da; text-decoration: none; }
+      .hidden { display: none; }
+      #recent {
+        margin-bottom: 8px;
+        padding: 8px;
+        border: 1px solid #d4a72c;
+        border-radius: 6px;
+        background: #fff8e6;
+      }
+      #recentQuote {
+        font-size: 12px;
+        color: #57606a;
+        margin: 0 0 8px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #undoBtn { border-color: #d4a72c; color: #9a6700; }
     </style>
   </head>
   <body>
     <h1>发送到 DeepTutor</h1>
-    <p id="hint">在微信读书阅读页复制选中文字后，点击下方按钮发送到本机 DeepTutor。</p>
+    <p id="hint">在微信读书阅读页复制选中文字，然后按 <b>Alt+S</b>、右键或点下方按钮发送。</p>
     <div id="quote">（未检测到复制内容）</div>
     <button id="sendBtn" class="primary" disabled>发送到 DeepTutor</button>
+    <div id="recent" class="hidden">
+      <div id="recentQuote"></div>
+      <button id="undoBtn">撤销最近一次发送</button>
+    </div>
     <button id="settingsBtn">打开扩展设置</button>
     <div id="status"></div>
     <script src="core.js"></script>

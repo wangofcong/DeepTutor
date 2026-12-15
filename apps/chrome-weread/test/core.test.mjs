@@ -263,3 +263,46 @@ test("sendSelection normalizes trailing slashes on the base URL", async () => {
     }
   );
 });
+
+test("MIN_AUTO_SEND_CHARS gates copy-then-auto-send thresholds", () => {
+  assert.equal(Core.MIN_AUTO_SEND_CHARS, 15);
+});
+
+test("deleteSelection DELETEs the selection with the device-key header", async () => {
+  await withServer(
+    (req, res) => {
+      assert.equal(req.method, "DELETE");
+      assert.equal(req.url, "/api/weread/extension/selections/sel_abc");
+      assert.equal(req.headers["x-weread-device-key"], "dev-key");
+      json(res, 200, { ok: true, selection_id: "sel_abc" });
+    },
+    async (base) => {
+      const result = await Core.deleteSelection(base, "dev-key", "sel_abc");
+      assert.equal(result.ok, true);
+      assert.equal(result.selection_id, "sel_abc");
+    }
+  );
+});
+
+test("deleteSelection rejects a missing selection id", async () => {
+  await assert.rejects(
+    Core.deleteSelection("http://127.0.0.1:8001", "dev", ""),
+    /missing selection_id/
+  );
+});
+
+test("deleteSelection encodes the id and maps 404 to error.status", async () => {
+  await withServer(
+    (req, res) => json(res, 404, { detail: "selection_not_found" }),
+    async (base) => {
+      await assert.rejects(
+        Core.deleteSelection(base, "dev", "sel/odd"),
+        (error) => {
+          assert.equal(error.status, 404);
+          assert.match(error.message, /selection_not_found/);
+          return true;
+        }
+      );
+    }
+  );
+});

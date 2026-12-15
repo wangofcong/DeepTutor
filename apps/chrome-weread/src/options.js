@@ -22,6 +22,23 @@
   const checkBtn = document.getElementById("checkBtn");
   const unpairBtn = document.getElementById("unpairBtn");
   const statusEl = document.getElementById("status");
+  const shortcutSendEl = document.getElementById("shortcutSend");
+  const autoSendEl = document.getElementById("autoSend");
+
+  // -- send-mode toggles (read by content.js) -------------------------------
+  chrome.storage.local.get(
+    { dtWereadShortcutSend: true, dtWereadAutoSend: false },
+    (stored) => {
+      shortcutSendEl.checked = stored.dtWereadShortcutSend !== false;
+      autoSendEl.checked = stored.dtWereadAutoSend === true;
+    }
+  );
+  shortcutSendEl.addEventListener("change", () => {
+    chrome.storage.local.set({ dtWereadShortcutSend: shortcutSendEl.checked });
+  });
+  autoSendEl.addEventListener("change", () => {
+    chrome.storage.local.set({ dtWereadAutoSend: autoSendEl.checked });
+  });
 
   async function loadConfig() {
     const stored = await chrome.storage.local.get(STORAGE_KEYS);

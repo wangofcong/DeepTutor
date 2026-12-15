@@ -22,6 +22,9 @@
 
   const DEFAULT_BASE_URL = "http://127.0.0.1:8001";
   const MAX_QUOTE_CHARS = 2000;
+  // Auto-send only fires when the captured passage is at least this long —
+  // short copies (a single word, an id…) are almost never an intended send.
+  const MIN_AUTO_SEND_CHARS = 15;
 
   // Known non-id path segments in weread.qq.com reader/book URLs.
   const _NON_ID_SEGMENTS = new Set([
@@ -205,9 +208,24 @@
     });
   }
 
+  /** Delete a previously sent selection (undo). Owner-checked by the backend. */
+  async function deleteSelection(baseUrl, deviceKey, selectionId) {
+    const id = String(selectionId || "").trim();
+    if (!id) throw new Error("missing selection_id");
+    return _request(
+      baseUrl,
+      `/api/weread/extension/selections/${encodeURIComponent(id)}`,
+      {
+        method: "DELETE",
+        deviceKey,
+      }
+    );
+  }
+
   return {
     DEFAULT_BASE_URL,
     MAX_QUOTE_CHARS,
+    MIN_AUTO_SEND_CHARS,
     isWereadUrl,
     parseBookId,
     sanitizeQuote,
@@ -218,5 +236,6 @@
     pair,
     checkStatus,
     unpair,
+    deleteSelection,
   };
 });
