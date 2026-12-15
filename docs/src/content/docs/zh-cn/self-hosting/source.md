@@ -29,6 +29,14 @@ deeptutor start --dev
 
 `deeptutor start` 会为本地 `web/` 前端构建一次生产版本并复用；`--dev` 则以 HMR 跑 Next.js。配置结构、端口、`Ctrl+C` 停止都和 [**PyPI 安装**](/zh-cn/self-hosting/pypi/) 一致。
 
+微信读书扫码登录由后端通过 Playwright 的 Chromium 执行。`playwright` Python 包已包含在 `requirements/full.txt` 中，还需在该环境安装一次匹配的浏览器：
+
+```bash
+python -m playwright install chromium
+```
+
+无桌面的 Linux 主机可运行 `python -m playwright install --with-deps chromium` 一并安装所需系统库。Docker 镜像和桌面应用已内置 Chromium；`deeptutor module list` 会报告当前环境是否就绪。
+
 修改模块或依赖分组前先停止 DeepTutor。安装后运行 `python -m pip check` 和 `deeptutor module list`。源码支持 `module enable/disable`；安装、卸载模块 wheel 应在独立 wheel 环境进行。重启时保留同一个运行目录。
 
 ## 用 Conda 代替 venv

@@ -41,10 +41,15 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
+python -m playwright install chromium
 cd web
 npm ci --legacy-peer-deps
 cd ..
 ```
+
+`python -m playwright install chromium` installs the browser WeRead QR login
+uses. On a headless Linux host use `python -m playwright install --with-deps
+chromium`; the desktop apps and Docker image include it already.
 
 Use Python **3.11–3.14** and **Node.js 22 LTS** for this flow. Check the actual
 interpreter before creating the environment; `python3` may be older. On

@@ -72,6 +72,7 @@ Open <http://127.0.0.1:3782>. The container creates
 `/app/data/user/settings/*.json` on first boot; configure model providers
 from the Web Settings page. Config, API keys, logs, workspace files,
 memory, and knowledge bases persist in the `deeptutor-data` named volume.
+The image also bundles Playwright's Chromium for WeRead QR login.
 
 ### Unraid / NAS bind mounts (PUID / PGID)
 

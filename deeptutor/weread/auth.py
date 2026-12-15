@@ -179,8 +179,8 @@ class BrowserSessionManager:
             from playwright.async_api import async_playwright
         except ImportError as exc:  # pragma: no cover - playwright is optional
             raise WereadLoginError(
-                "Playwright is not installed; run `python scripts/install_extras.py dev` "
-                "or install the weread module requirements."
+                "Playwright is not installed; install the weread module requirements, "
+                "then run `python -m playwright install chromium`."
             ) from exc
         self.profile_dir.mkdir(parents=True, exist_ok=True)
         self._pw = await async_playwright().start()
@@ -199,6 +199,12 @@ class BrowserSessionManager:
         except Exception as exc:
             await self._pw.stop()
             self._pw = None
+            detail = str(exc).lower()
+            if "executable doesn't exist" in detail or "playwright install" in detail:
+                raise WereadLoginError(
+                    "Playwright Chromium is not installed; run "
+                    "`python -m playwright install chromium`."
+                ) from exc
             raise WereadLoginError(f"Failed to launch Chromium: {exc}") from exc
         self._page = self._context.pages[0] if self._context.pages else await self._context.new_page()
 

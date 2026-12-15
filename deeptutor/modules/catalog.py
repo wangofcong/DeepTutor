@@ -9,9 +9,12 @@ from __future__ import annotations
 
 from functools import cache
 from importlib import metadata
+import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
+import sys
 from typing import Any
 
 from packaging.requirements import Requirement
@@ -210,6 +213,60 @@ def dependents(name: str, *, enabled_only: bool = False) -> list[str]:
     ]
 
 
+def _playwright_chromium_issue() -> str | None:
+    """Report a missing Playwright Chromium for browser-assisted features.
+
+    Playwright ships its browser separately from the Python wheel. Reading its
+    ``browsers.json`` lets module readiness catch a browser that was never
+    installed (or whose cache was cleared) without importing Playwright or
+    launching a driver on the settings page.
+    """
+    try:
+        spec = importlib.util.find_spec("playwright")
+    except (ImportError, ValueError):
+        return None
+    if spec is None or not spec.submodule_search_locations:
+        return None
+    package = Path(next(iter(spec.submodule_search_locations)))
+    try:
+        registry = json.loads(
+            (package / "driver" / "package" / "browsers.json").read_text(encoding="utf-8")
+        )
+        revision = next(
+            row["revision"] for row in registry["browsers"] if row.get("name") == "chromium"
+        )
+    except (OSError, ValueError, KeyError, StopIteration, TypeError):
+        return None
+    configured = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if configured == "0":
+        root = package / "driver" / "package" / ".local-browsers"
+    elif configured:
+        root = Path(configured).expanduser()
+    elif os.name == "nt":
+        local_app_data = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+        root = Path(local_app_data) / "ms-playwright"
+    elif sys.platform == "darwin":
+        root = Path.home() / "Library" / "Caches" / "ms-playwright"
+    else:
+        root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "ms-playwright"
+    browser = root / f"chromium-{revision}"
+    if (browser / "INSTALLATION_COMPLETE").is_file():
+        return None
+    if os.name == "nt":
+        executables = ("chrome-win64/chrome.exe", "chrome-win/chrome.exe")
+    elif sys.platform == "darwin":
+        executables = (
+            "chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium",
+            "chrome-mac-x64/Chromium.app/Contents/MacOS/Chromium",
+            "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+        )
+    else:
+        executables = ("chrome-linux64/chrome", "chrome-linux/chrome")
+    if any((browser / relative).is_file() for relative in executables):
+        return None
+    return "Missing Playwright Chromium (run `python -m playwright install chromium`)"
+
+
 def module_statuses(
     *, names: list[str] | None = None, probe_manim: bool = True
 ) -> list[dict[str, Any]]:
@@ -257,6 +314,10 @@ def module_statuses(
                 for executable in manifest["executables"]:
                     if shutil.which(executable) is None:
                         issues.append(f"Missing executable: {executable}")
+                if name == "weread":
+                    browser_issue = _playwright_chromium_issue()
+                    if browser_issue:
+                        issues.append(browser_issue)
         rows.append(
             {
                 "id": name,

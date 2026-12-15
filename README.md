@@ -378,6 +378,7 @@ python3 -m venv .venv && source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
+python -m playwright install chromium   # WeRead QR login browser
 ( cd web && npm ci --legacy-peer-deps )
 deeptutor init
 deeptutor start --dev

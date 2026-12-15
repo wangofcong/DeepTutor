@@ -184,6 +184,18 @@ def test_dockerfile_is_json_driven_without_bundle_sed() -> None:
     assert "export_runtime_settings_to_env" in content
 
 
+def test_docker_runtime_installs_playwright_chromium() -> None:
+    """WeRead QR login runs Playwright Chromium inside the container."""
+    root = Path(__file__).resolve().parents[2]
+    content = (root / "Dockerfile").read_text(encoding="utf-8")
+    runtime_base = content.split("FROM python:3.11-slim AS runtime-base", 1)[1].split(
+        "FROM runtime-base AS production", 1
+    )[0]
+
+    assert "PLAYWRIGHT_BROWSERS_PATH=/ms-playwright" in runtime_base
+    assert "python -m playwright install --with-deps chromium" in runtime_base
+
+
 def test_dockerfile_pins_node_to_security_fixed_version() -> None:
     root = Path(__file__).resolve().parents[2]
     content = (root / "Dockerfile").read_text(encoding="utf-8")

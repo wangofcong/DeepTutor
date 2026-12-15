@@ -280,3 +280,28 @@ def test_uninstall_checks_external_distribution_dependents(monkeypatch):
         ],
     )
     assert lifecycle.plan("uninstall", "solve")["blocked_by"] == ["third-party-tutor"]
+
+
+def test_weread_readiness_checks_the_playwright_chromium_browser(tmp_path, monkeypatch) -> None:
+    package = tmp_path / "playwright"
+    registry = package / "driver" / "package" / "browsers.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_text(json.dumps({"browsers": [{"name": "chromium", "revision": "4321"}]}))
+    browsers = tmp_path / "browsers"
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(browsers))
+
+    class Spec:
+        submodule_search_locations = [str(package)]
+
+    monkeypatch.setattr(
+        catalog.importlib.util,
+        "find_spec",
+        lambda name: Spec() if name == "playwright" else None,
+    )
+
+    assert "Missing Playwright Chromium" in (catalog._playwright_chromium_issue() or "")
+
+    marker = browsers / "chromium-4321" / "INSTALLATION_COMPLETE"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("")
+    assert catalog._playwright_chromium_issue() is None

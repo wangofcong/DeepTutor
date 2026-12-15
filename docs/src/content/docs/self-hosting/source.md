@@ -29,6 +29,14 @@ deeptutor start --dev
 
 `deeptutor start` builds the local `web/` frontend for production once and reuses it; `--dev` runs Next.js with HMR. Config layout, ports, and `Ctrl+C` match the [**PyPI install**](/self-hosting/pypi/).
 
+WeRead QR login runs Playwright's Chromium on the backend. The `playwright` Python package is already in `requirements/full.txt`; install its matching browser once in this environment:
+
+```bash
+python -m playwright install chromium
+```
+
+On a headless Linux host, `python -m playwright install --with-deps chromium` also installs the required system libraries. The Docker image and desktop apps include Chromium; `deeptutor module list` reports whether the current environment has it.
+
 Before changing modules or dependency groups, stop DeepTutor. Check `python -m pip check` and `deeptutor module list` after installation. In source, `module enable/disable` controls assembly; installing or uninstalling module wheels is reserved for a separate wheel environment. Keep the same runtime home when restarting.
 
 ## Conda instead of venv

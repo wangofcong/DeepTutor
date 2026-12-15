@@ -27,6 +27,14 @@ deeptutor start    # 同时启动后端 + 前端；保持终端开着
 
 `deeptutor start` 之后，打开终端里打印的前端地址 —— 默认是 <http://127.0.0.1:3782>。按 `Ctrl+C` 同时停掉后端和前端。
 
+微信读书扫码登录还需要在后端环境中安装 Playwright 的 Chromium：
+
+```bash
+python -m playwright install chromium
+```
+
+无桌面的 Linux 主机可加 `--with-deps` 一并安装所需系统库。桌面应用和 Docker 镜像已内置 Chromium；`deeptutor module list` 会显示当前环境是否就绪。
+
 > 跳过 `deeptutor init` 也行，应用会以默认端口和空配置启动，之后可到 **设置 → 模型与服务** 配置 提供方、语言模型、Task Models、Embedding、Search、语音与多模态生成。
 
 ## 模块化包发布后的安装

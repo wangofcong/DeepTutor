@@ -127,7 +127,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MALLOC_ARENA_MAX=2 \
     MALLOC_TRIM_THRESHOLD_=131072 \
     NODE_ENV=production \
-    DEEPTUTOR_IGNORE_PROCESS_ENV_OVERRIDES=1
+    DEEPTUTOR_IGNORE_PROCESS_ENV_OVERRIDES=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 # Code-execution sandbox: the restricted-subprocess backend (which the office
 # skills — docx/pdf/pptx/xlsx — rely on for `exec`) is
@@ -182,6 +183,12 @@ RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 RUN rm -rf /usr/local/lib/python3.11/site-packages
 COPY --from=python-base /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=python-base /usr/local/bin /usr/local/bin
+
+# WeRead QR login launches Playwright's Chromium in this container. Install the
+# browser matching the pinned playwright wheel together with its system
+# libraries; --with-deps needs apt and its lists are cleaned up afterwards.
+RUN python -m playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
 
 # Copy application source code
 COPY deeptutor/ ./deeptutor/

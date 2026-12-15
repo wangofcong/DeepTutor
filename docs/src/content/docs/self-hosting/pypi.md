@@ -27,6 +27,14 @@ deeptutor start    # starts backend + frontend; keep the terminal open
 
 After `deeptutor start`, open the frontend URL printed in the terminal — by default <http://127.0.0.1:3782>. Press `Ctrl+C` in that terminal to stop both backend and frontend.
 
+WeRead QR login also needs Playwright's Chromium in the backend environment:
+
+```bash
+python -m playwright install chromium
+```
+
+On a headless Linux host, add `--with-deps` to install the required system libraries. The desktop apps and Docker image bundle Chromium; `deeptutor module list` shows whether the current environment has it.
+
 > Skipping `deeptutor init` is fine for a quick trial; the app boots with default ports and empty model settings. Configure them later in **Settings → Models & services**: Providers, Language models, Task Models, Embedding, Search, Voice, and Multimodal generation.
 
 ## Modular installation after publication

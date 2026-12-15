@@ -44,7 +44,7 @@ export function wereadErrorText(
   // actual cause instead of a generic "try again" (Chromium missing vs the
   // backend having no route to weread.qq.com are very different fixes).
   if (message.startsWith("login_start_failed")) {
-    if (/Playwright is not installed|Failed to launch Chromium/i.test(message)) {
+    if (/Playwright (?:is not installed|Chromium is not installed)|Failed to launch Chromium/i.test(message)) {
       return t(
         "The backend could not start a browser for WeRead login. Install Playwright Chromium and retry.",
       );
