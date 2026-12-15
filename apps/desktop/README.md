@@ -8,7 +8,8 @@ Node, npm, Git or source checkout.
 This is a preview. Models and providers are configured in DeepTutor's normal
 Settings; no credentials or user data ship with the app. Optional external
 tools (Manim/LaTeX, partner CLIs, remote services) keep their usual
-requirements.
+requirements. The bundled core also includes Playwright's Chromium so WeRead
+QR login works without a separate browser install.
 
 ## Optional Manim renderer
 

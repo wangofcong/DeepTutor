@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { installBundle, bundleConfig } from '../src/bundles.mjs';
 import { SourceRuntime } from '../src/runtime.mjs';
 import { probe } from '../src/processes.mjs';
-import { systemPath } from '../src/platform.mjs';
+import { runtimeLayout, systemPath } from '../src/platform.mjs';
 import { appRoot, loadTarget } from './lib/target.mjs';
 
 // Usage: node scripts/smoke.mjs [--target <id>]
@@ -36,11 +36,33 @@ try {
   assert.match(await page.text(), /DeepTutor/);
   const response = await fetch(`${url}/api/settings/ui`);
   assert.equal(response.status, 200, await response.text());
+  const { python } = runtimeLayout(target.platform);
+  const playwright = spawnSync(
+    path.join(installed.destination, python),
+    ['-c', [
+      'from playwright.sync_api import sync_playwright',
+      'with sync_playwright() as p:',
+      '    browser = p.chromium.launch(headless=True)',
+      '    browser.close()',
+      'print("weread chromium ok")',
+    ].join('\n')],
+    {
+      cwd: home,
+      encoding: 'utf8',
+      timeout: 120000,
+      env: {
+        ...process.env,
+        PATH: systemPath(),
+        PLAYWRIGHT_BROWSERS_PATH: path.join(installed.destination, 'playwright-browsers'),
+      },
+    },
+  );
+  assert.equal(playwright.status, 0, `Bundled Playwright Chromium did not launch: ${playwright.stderr || playwright.stdout}`);
   await runtime.stop();
   assert.equal(await probe(url), false);
   assert.equal(await probe(backendURL), false);
-  await writeFile(path.join(target.local, 'smoke-result.json'), JSON.stringify({ target: target.id, core: installed.manifest.runtimeId, frontend: 'passed', backend: 'passed', proxy: 'passed', shutdown: 'passed', developerPATH: 'absent' }, null, 2));
-  console.log(`PASS: the ${target.id} bundled runtime boots, serves UI/API, and cleans up with no developer tools on PATH.`);
+  await writeFile(path.join(target.local, 'smoke-result.json'), JSON.stringify({ target: target.id, core: installed.manifest.runtimeId, frontend: 'passed', backend: 'passed', proxy: 'passed', weReadBrowser: 'passed', shutdown: 'passed', developerPATH: 'absent' }, null, 2));
+  console.log(`PASS: the ${target.id} bundled runtime boots, serves UI/API, launches its WeRead browser, and cleans up with no developer tools on PATH.`);
 } finally {
   await runtime.stop();
   log.end();

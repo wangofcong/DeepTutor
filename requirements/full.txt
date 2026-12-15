@@ -18,3 +18,4 @@
 -r modules/video-lesson.txt
 -r modules/visualize.txt
 -r modules/web.txt
+-r modules/weread.txt

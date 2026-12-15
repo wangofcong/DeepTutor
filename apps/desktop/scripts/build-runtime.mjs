@@ -18,6 +18,7 @@ const WINDOWS = target.platform === 'win32';
 const source = path.resolve(process.env.DEEPTUTOR_SOURCE || path.join(appRoot, '../..'));
 const build = path.join(target.local, 'build');
 const runtime = target.runtime;
+const playwrightBrowsers = path.join(target.local, 'playwright-browsers');
 const pythonDirectory = path.join(target.local, 'python-downloads', target.python.build);
 const python = path.join(pythonDirectory, WINDOWS ? 'python.exe' : `bin/python${target.python.version.split('.').slice(0, 2).join('.')}`);
 const nodeArchive = path.join(target.local, target.node.file);
@@ -54,6 +55,12 @@ if (!assembleOnly) {
   await writeFile(path.join(build, 'BUILD_COMMIT'), commit + '\n');
   run('uv', ['python', 'install', target.python.build, '--install-dir', path.join(target.local, 'python-downloads'), '--no-bin']);
   run('uv', ['pip', 'install', '--break-system-packages', '--python', python, ...(target.pip ?? []), '-r', path.join(build, 'requirements/full.txt')]);
+  // WeRead QR login runs Playwright inside the bundled Python. Keep the
+  // matching Chromium revision beside the runtime so users never install it.
+  await mkdir(playwrightBrowsers, { recursive: true });
+  run(python, ['-m', 'playwright', 'install', 'chromium'], {
+    env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: playwrightBrowsers },
+  });
   npm(['ci', '--legacy-peer-deps'], path.join(build, 'web'));
   npm(['run', 'build'], path.join(build, 'web'));
 }
@@ -81,6 +88,7 @@ if (!WINDOWS) {
   }
 }
 await cp(path.join(target.local, 'node'), path.join(runtime, 'node'), { recursive: true, verbatimSymlinks: true });
+await cp(playwrightBrowsers, path.join(runtime, 'playwright-browsers'), { recursive: true, verbatimSymlinks: true });
 await cp(path.join(build, 'web/.next/standalone'), path.join(runtime, 'web'), { recursive: true, verbatimSymlinks: true });
 await cp(path.join(build, 'BUILD_COMMIT'), path.join(runtime, 'BUILD_COMMIT'));
 const freeze = execFileSync('uv', ['pip', 'freeze', '--python', python], { encoding: 'utf8' });

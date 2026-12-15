@@ -99,6 +99,15 @@ export class SourceRuntime extends EventEmitter {
         DEEPTUTOR_HOME: config.runtimeHome,
         BACKEND_PORT: String(backendPort), FRONTEND_PORT: String(frontendPort),
       };
+      // Bundled runtimes ship Playwright's Chromium so WeRead QR login works
+      // offline from any developer toolchain. Source checkouts keep their own.
+      if (config.mode === 'bundled') {
+        const browsersPath = path.join(path.dirname(config.sourcePath), 'playwright-browsers');
+        try {
+          await access(browsersPath);
+          env.PLAYWRIGHT_BROWSERS_PATH = browsersPath;
+        } catch { /* older bundles fall back to Playwright's default location */ }
+      }
       // A source adapter never hands environment mutation to the core's updater.
       delete env.DEEPTUTOR_LAUNCHER_PID;
       delete env.ELECTRON_RUN_AS_NODE;
