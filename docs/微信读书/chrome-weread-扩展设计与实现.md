@@ -87,7 +87,7 @@ URL 解析、载荷构建、API 封装。放进一个 **UMD 模块**，三个运
 
 | 触发 | 默认 | 说明 |
 |---|---|---|
-| `Alt+S` 快捷键 | 开 | content script 监听 `keydown`（只监听、不 `preventDefault`），发 `weread-send-capture` 给后台；仅限 weread.qq.com 页面，无全局热键冲突 |
+| `Alt+S` 快捷键 | 开 | content script 监听 `keydown`（只监听、不 `preventDefault`），发 `weread-send-capture` 给后台；**选中后未复制时**先自动触发一次 `document.execCommand("copy")` 走微信读书自身的复制路径（canvas 阅读器的文字不在 DOM 选区，但页面拦截 `copy` 事件用内部选中状态填剪贴板），再发送；仅限 weread.qq.com 页面，无全局热键冲突 |
 | 复制后自动发送 | 关 | 选项页开关；复制后 debounce 1.2 秒，`quote.length ≥ 15`（`MIN_AUTO_SEND_CHARS`）才发；`mouseup` 选区不触发 |
 | 右键菜单 / 弹窗 | 开 | 显式手动路径，始终可用 |
 
@@ -216,6 +216,9 @@ DeepTutor 网页(已登录)                 Chrome 扩展选项页
   `weread-peek-capture` 消息：只预览不清空（弹窗用它预览，实际发送时再取）。
 - `keydown` 监听 `Alt+S`（无 ctrl/meta/shift）→ `weread-send-capture`；只在
   `dtWereadShortcutSend` 开启时响应，**不 `preventDefault`**、不干扰页面。
+- **自动复制（选中即发）**：`Alt+S` 时若无刚复制的新内容，执行
+  `document.execCommand("copy")` 触发页面自身的复制路径，150ms 后取捕获发送——
+  复制失败（选中状态被清掉）则退回「请先复制」提示，行为与现状一致。
 - 可选自动发送（`dtWereadAutoSend` 开关，默认关）：copy 后 debounce 1.2 秒，
   ≥`MIN_AUTO_SEND_CHARS` 且捕获未过期才发；连按复制只发最后一段。
 
@@ -263,10 +266,10 @@ DeepTutor 网页(已登录)                 Chrome 扩展选项页
 **快捷键发送（最常用）**：
 
 ```
-用户: 在微信读书阅读页复制一段文字 (copy 事件)
-content.js: 缓存 quote + URL + 章节名
+用户: 在微信读书阅读页选中一段文字（可先复制，也可不复制）
 用户: 按 Alt+S
-content.js: keydown → chrome.runtime.sendMessage({type:"weread-send-capture"})
+content.js: keydown → 有刚复制的内容？直接发；没有则 document.execCommand("copy")
+            触发页面复制路径（150ms 后取）→ chrome.runtime.sendMessage({type:"weread-send-capture"})
 background.js: sendActiveTab(sender.tab.id)
               → loadConfig() → deviceKey 存在?
               → chrome.tabs.sendMessage(tab, weread-get-capture)  [取走即清空]

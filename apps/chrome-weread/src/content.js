@@ -133,6 +133,10 @@
     }
   });
 
+  // Auto-copy settle: give the page's own `copy` handler time to fill the
+  // clipboard from its internal selection before we drain the capture.
+  const AUTO_COPY_SETTLE_MS = 150;
+
   // Shortcut trigger: Alt+S (no ctrl/meta/shift). Only listens — never
   // preventDefault, never touches the page.
   document.addEventListener("keydown", (event) => {
@@ -140,7 +144,23 @@
     if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.code !== "KeyS" && event.key !== "s" && event.key !== "S") return;
     clearTimeout(autoSendTimer); // explicit send beats a pending auto-send
-    sendCapture();
+
+    if (capture.quote && isCaptureFresh()) {
+      sendCapture();
+      return;
+    }
+
+    // No fresh capture: the user selected text but did not copy. The reader
+    // renders to canvas, so the selection is not in the DOM — but the page
+    // intercepts `copy` and fills clipboardData from its own selection state
+    // (that is why Ctrl+C works there with an empty DOM selection). Trigger
+    // that same path so Alt+S becomes: select + auto-copy + send.
+    try {
+      document.execCommand("copy");
+    } catch (_err) {
+      // execCommand unsupported/blocked — falls through to the hint below.
+    }
+    setTimeout(() => sendCapture(), AUTO_COPY_SETTLE_MS);
   });
 
   function captureView(fresh) {

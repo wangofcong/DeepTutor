@@ -58,7 +58,7 @@
       quoteEl.textContent = capture.quote;
       sendBtn.disabled = false;
     } else {
-      quoteEl.textContent = "（未检测到复制内容）请在微信读书阅读页复制选中文字，按 Alt+S 发送。";
+      quoteEl.textContent = "（未检测到选中内容）请在微信读书阅读页选中文字，按 Alt+S（自动复制并发送）。";
       sendBtn.disabled = true;
     }
     const stored = await chrome.storage.local.get(LAST_SENT_KEY);
