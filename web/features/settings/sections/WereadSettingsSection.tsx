@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { Database } from "lucide-react";
 
 import { WereadAccountCard } from "@/features/weread/WereadAccountCard";
+import { WereadDesktopReaderCard } from "@/features/weread/WereadDesktopReaderCard";
+import { WereadNetworkCard } from "@/features/weread/WereadNetworkCard";
 import { WereadShelfPanel } from "@/features/weread/WereadShelfPanel";
 import { WereadRecentSelections } from "@/features/weread/WereadRecentSelections";
 import { WereadSelectionComposer } from "@/features/weread/WereadSelectionComposer";
@@ -36,6 +38,8 @@ export default function WereadSettingsPage() {
       />
       <div className="mt-5 space-y-5">
         <WereadAccountCard />
+        <WereadDesktopReaderCard />
+        <WereadNetworkCard />
         <WereadShelfPanel />
         <WereadRecentSelections />
         <WereadSelectionComposer />

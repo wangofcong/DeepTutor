@@ -53,7 +53,7 @@ _FAKE_SETTINGS = {
     "book_kb_rag_provider": "",
     "book_kb_retrieval_top_k": 6,
     "book_kb_discussion_max_chars": 4000,
-    "desktop_bridge_enabled": False,
+    "desktop_bridge_enabled": True,
     "extension_enabled": False,
     "retention_days": 0,
     "log_content": False,

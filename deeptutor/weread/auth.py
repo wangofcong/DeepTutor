@@ -20,9 +20,11 @@ Playwright is imported lazily so the rest of the module works without it.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import logging
 from typing import Any
+from urllib.parse import urlsplit
 
 from deeptutor.multi_user.paths import get_owner_secrets_dir
 
@@ -44,7 +46,78 @@ READONLY_ENDPOINTS = (
 NEVER_REPLAY_ENDPOINTS = ("/web/book/read",)
 
 WEREAD_BASE = "https://weread.qq.com"
-LOGIN_URL = f"{WEREAD_BASE}/web/login"
+# The site no longer serves ``/web/login`` (it 404s). The landing page is the
+# entry point and the "登录" header link opens the QR modal in place.
+LOGIN_URL = WEREAD_BASE
+
+_PROXY_ENV_KEYS = (
+    "HTTPS_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+)
+
+
+def _configured_proxy() -> str:
+    """The ``browser_proxy`` runtime setting, if the operator set one."""
+    try:
+        from deeptutor.weread.settings import load_settings
+
+        value = load_settings(create_if_missing=False).get("browser_proxy")
+    except Exception:  # pragma: no cover - settings must never break login
+        logger.debug("could not read the WeRead browser proxy setting", exc_info=True)
+        return ""
+    return str(value or "").strip()
+
+
+def _proxy_url() -> str | None:
+    """Resolve the outbound proxy shared by the browser and the replay client.
+
+    Priority: the explicit ``browser_proxy`` setting (editable from the WeRead
+    settings UI, no restart needed), then the standard proxy environment.
+    """
+    raw = _configured_proxy()
+    if not raw:
+        raw = next((os.environ[key] for key in _PROXY_ENV_KEYS if os.environ.get(key)), "")
+    raw = raw.strip()
+    if not raw:
+        return None
+    # Accept ``127.0.0.1:7897`` as well as a full URL.
+    if "://" not in raw:
+        raw = f"http://{raw}"
+    parts = urlsplit(raw)
+    if not parts.scheme or not parts.hostname:
+        logger.warning("ignoring invalid WeRead browser proxy: %r", raw)
+        return None
+    return raw
+
+
+def _proxy_settings() -> dict[str, str] | None:
+    """Playwright ``proxy`` options for the QR login browser.
+
+    Chromium ignores the ``http_proxy``/``https_proxy`` environment variables on
+    Linux, so a backend behind a local proxy (Clash etc.) would otherwise fail
+    with ``net::ERR_CONNECTION_CLOSED`` while ``httpx`` calls succeed. Passing
+    the resolved proxy explicitly keeps the browser and the HTTP replay on one
+    network path.
+    """
+    raw = _proxy_url()
+    if not raw:
+        return None
+    parts = urlsplit(raw)
+    default_port = {"http": 80, "https": 443, "socks5": 1080, "socks4": 1080}.get(
+        parts.scheme, 80
+    )
+    proxy = {
+        "server": f"{parts.scheme}://{parts.hostname}:{parts.port or default_port}",
+    }
+    if parts.username:
+        proxy["username"] = parts.username
+    if parts.password:
+        proxy["password"] = parts.password
+    return proxy
 
 
 def account_dir(account_id: str) -> Path:
@@ -60,6 +133,23 @@ def account_dir(account_id: str) -> Path:
 
 class WereadLoginError(RuntimeError):
     pass
+
+
+def extract_user_info(payload: Any) -> dict[str, Any]:
+    """Return the user object from a ``/api/userInfo`` payload.
+
+    WeRead returns the user fields at the top level (``name``, ``userVid``,
+    …); older responses wrapped them under ``{"user": {...}}``. Accept both so
+    a logged-in session is never mistaken for a pending scan.
+    """
+    if not isinstance(payload, dict):
+        return {}
+    nested = payload.get("user")
+    if isinstance(nested, dict) and nested:
+        return nested
+    if payload.get("name") or payload.get("nickName") or payload.get("userVid"):
+        return payload
+    return {}
 
 
 class BrowserSessionManager:
@@ -95,11 +185,16 @@ class BrowserSessionManager:
         self.profile_dir.mkdir(parents=True, exist_ok=True)
         self._pw = await async_playwright().start()
         try:
+            options: dict[str, Any] = {
+                "headless": True,
+                "viewport": {"width": 1280, "height": 900},
+                "args": ["--disable-blink-features=AutomationControlled"],
+            }
+            proxy = _proxy_settings()
+            if proxy:
+                options["proxy"] = proxy
             self._context = await self._pw.chromium.launch_persistent_context(
-                str(self.profile_dir),
-                headless=True,
-                viewport={"width": 1280, "height": 900},
-                args=["--disable-blink-features=AutomationControlled"],
+                str(self.profile_dir), **options
             )
         except Exception as exc:
             await self._pw.stop()
@@ -125,27 +220,74 @@ class BrowserSessionManager:
     # -- QR login flow -------------------------------------------------------
 
     async def open_login(self) -> dict[str, Any]:
-        """Navigate to the WeRead login page; returns status + QR info."""
+        """Open the WeRead landing page and the in-place QR login modal."""
         await self.start()
         page = self._page
         try:
             await page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=30000)
-            # WeRead redirects signed-in users; give the QR a moment.
-            await page.wait_for_timeout(1500)
+            # The landing page renders the header/login entry asynchronously.
+            await page.wait_for_timeout(1000)
         except Exception as exc:
             raise WereadLoginError(f"Failed to open WeRead login page: {exc}") from exc
-        qr = await self._capture_qr()
+        # A persistent profile may already hold a signed-in session; never show
+        # the logged-in homepage as if it were a QR code.
+        user_info = await self._check_user_info()
+        if user_info:
+            await self._save_cookies()
+            return {
+                "status": "confirmed",
+                "qr": None,
+                "login_url": LOGIN_URL,
+                "user_info": user_info,
+            }
+        qr = await self._open_qr_modal()
         return {"status": "waiting", "qr": qr, "login_url": LOGIN_URL}
 
+    async def _open_qr_modal(self) -> str | None:
+        """Click the header "登录" link and return the QR data-URL.
+
+        The QR lives in ``img.wr_login_modal_qr_img`` as a ``data:image/png``
+        URL, so no browser screenshot is needed. If the site changes that
+        selector, ``_capture_qr`` falls back to an element screenshot.
+        """
+        page = self._page
+        if page is None:
+            return None
+        qr_image = page.locator("img.wr_login_modal_qr_img")
+        if await qr_image.count() == 0:
+            login_link = page.locator(
+                "a.wr_index_page_top_section_header_action_link", has_text="登录"
+            )
+            try:
+                if await login_link.count():
+                    await login_link.first.click(timeout=5000)
+                else:
+                    await page.get_by_text("登录", exact=True).first.click(timeout=5000)
+            except Exception:
+                # Already signed in (no login entry) or the entry moved; the
+                # status poll still confirms a live session, so fall through.
+                logger.debug("could not click the WeRead login entry", exc_info=True)
+        try:
+            await qr_image.first.wait_for(state="visible", timeout=10000)
+            src = await qr_image.first.get_attribute("src")
+            if src and src.startswith("data:image"):
+                return src
+        except Exception:
+            logger.debug("could not read the WeRead QR image", exc_info=True)
+        return await self._capture_qr()
+
     async def _capture_qr(self) -> str | None:
-        """Return a data-URL PNG of the QR area, or None if not available."""
+        """Fallback: return a data-URL PNG of the QR modal wrapper only."""
         page = self._page
         if page is None:
             return None
         try:
             import base64
 
-            png = await page.screenshot(type="png")
+            wrapper = page.locator(".wr_login_modal_qr_wrapper_container")
+            if await wrapper.count() == 0:
+                return None
+            png = await wrapper.first.screenshot(type="png")
             return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
         except Exception:
             logger.debug("could not capture QR image", exc_info=True)
@@ -217,7 +359,7 @@ class BrowserSessionManager:
             )
             if response.status == 200:
                 payload = await response.json()
-                if isinstance(payload, dict) and payload.get("user"):
+                if extract_user_info(payload):
                     return payload
         except Exception:
             logger.debug("userInfo poll failed", exc_info=True)
@@ -252,6 +394,11 @@ class BrowserSessionManager:
         import httpx
 
         cookies = {c["name"]: c["value"] for c in self._load_cookies() if c.get("domain")}
+        proxy = _proxy_url()
+        # ``httpx`` needs the socks extra for socks proxies; the login browser
+        # supports them directly, so only hand HTTP(S) URLs to the replay client.
+        if proxy and not proxy.lower().startswith(("http://", "https://")):
+            proxy = None
         client = httpx.AsyncClient(
             base_url=WEREAD_BASE,
             headers={
@@ -262,6 +409,7 @@ class BrowserSessionManager:
                 "Referer": WEREAD_BASE,
             },
             cookies=cookies,
+            proxy=proxy,
             follow_redirects=True,
             timeout=20.0,
         )
@@ -286,4 +434,5 @@ __all__ = [
     "READONLY_ENDPOINTS",
     "WEREAD_BASE",
     "account_dir",
+    "extract_user_info",
 ]

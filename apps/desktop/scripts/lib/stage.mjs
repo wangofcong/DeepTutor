@@ -15,7 +15,7 @@ export async function stageApp(target) {
   const stage = path.join(target.local, 'app');
   await rm(stage, { recursive: true, force: true });
   await mkdir(stage, { recursive: true });
-  for (const name of ['src', 'assets', 'README.md']) {
+  for (const name of ['src', 'weread-bridge', 'assets', 'README.md']) {
     await cp(path.join(appRoot, name), path.join(stage, name), { recursive: true });
   }
   const pkg = JSON.parse(await readFile(path.join(appRoot, 'package.json'), 'utf8'));

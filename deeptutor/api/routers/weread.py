@@ -24,8 +24,10 @@ import json
 import logging
 import secrets
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from deeptutor.api.routers.auth import require_auth
 from deeptutor.api.routers.weread_extension import (
@@ -34,14 +36,23 @@ from deeptutor.api.routers.weread_extension import (
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.session_handoff import hash_secret
 from deeptutor.weread.account_store import WereadAccountStore, now
-from deeptutor.weread.auth import BrowserSessionManager, WEREAD_BASE
+from deeptutor.weread.auth import (
+    BrowserSessionManager,
+    WEREAD_BASE,
+    extract_user_info,
+)
 from deeptutor.weread.reading_bridge import WereadReadingBridge, refresh_material
 from deeptutor.weread.selection import (
     MAX_QUOTE_CHARS,
     SelectionIngestService,
     SelectionValidationError,
 )
-from deeptutor.weread.settings import extension_enabled, is_enabled
+from deeptutor.weread.settings import (
+    extension_enabled,
+    is_enabled,
+    load_settings,
+    save_settings,
+)
 from deeptutor.weread.sync import WereadSyncService
 
 logger = logging.getLogger(__name__)
@@ -64,6 +75,46 @@ def _require_enabled() -> None:
         raise HTTPException(status_code=409, detail="weread_disabled")
 
 
+class WereadSettingsPatch(BaseModel):
+    """Whitelisted runtime switches (``data/user/settings/weread.json``).
+
+    Credentials are never a setting, so the patch surface is only the opt-in
+    gates and sync/privacy knobs. ``extra="forbid"`` keeps a typo from being
+    silently dropped by ``save_settings`` while looking like it worked.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None
+    extension_enabled: bool | None = None
+    desktop_bridge_enabled: bool | None = None
+    browser_proxy: str | None = Field(default=None, max_length=512)
+    book_kb_enabled: bool | None = None
+    book_kb_auto_create: bool | None = None
+    book_kb_auto_index_discussions: bool | None = None
+    book_kb_retrieval_top_k: int | None = Field(default=None, ge=1, le=50)
+    book_kb_discussion_max_chars: int | None = Field(default=None, ge=200, le=20_000)
+    notes_sync_interval_seconds: int | None = Field(default=None, ge=10, le=86_400)
+    selection_max_chars: int | None = Field(default=None, ge=200, le=5_000)
+    retention_days: int | None = Field(default=None, ge=0, le=3_650)
+    log_content: bool | None = None
+
+    @field_validator("browser_proxy")
+    @classmethod
+    def _normalize_browser_proxy(cls, value: str | None) -> str | None:
+        """Accept an empty value (clear it) or an HTTP(S) proxy URL/host:port."""
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            return ""
+        candidate = value if "://" in value else f"http://{value}"
+        parts = urlsplit(candidate)
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            raise ValueError("browser_proxy must be an http(s) proxy URL")
+        return candidate
+
+
 def _session() -> BrowserSessionManager:
     account_id = _account_id()
     return _login_sessions.get(account_id) or BrowserSessionManager(account_id)
@@ -75,6 +126,30 @@ def _sync(account_id: str) -> WereadSyncService:
 
 def _store() -> WereadAccountStore:
     return WereadAccountStore()
+
+
+async def _finalize_login(account_id: str, payload: dict[str, Any]) -> None:
+    """Persist a confirmed login and warm the read-only session probe."""
+    user = extract_user_info(payload)
+    display_name = str(user.get("nickName") or user.get("name") or "").strip()
+    raw_hint = user.get("vids") or user.get("userName") or user.get("userVid") or ""
+    if isinstance(raw_hint, list):
+        raw_hint = raw_hint[0] if raw_hint else ""
+    hint = "" if isinstance(raw_hint, (dict, list)) else str(raw_hint).strip()
+    _store().upsert_account(
+        account_id,
+        {
+            "display_name": display_name,
+            "remote_user_hint": hint,
+            "status": "bound",
+            "session_mode": "http_session",
+        },
+    )
+    # Probe the read-only surface once to warm the mapping.
+    try:
+        await _sync(account_id).probe()
+    except Exception:
+        pass
 
 
 async def _bound_or_409(account_id: str) -> WereadSyncService:
@@ -102,8 +177,9 @@ async def status() -> dict[str, Any]:
     sync = WereadSyncService(account_id)
     health = await sync.probe()
     account = store.get_account(account_id) if account_id else None
-    books = store.list_books(account_id, limit=1)
+    book_count = store.count_books(account_id) if account_id else 0
     return {
+        "enabled": is_enabled(),
         "state": health.get("state", "unbound"),
         "session_mode": "http_session" if health.get("state") == "ok" else "",
         "content_mode": "user_selection",
@@ -124,8 +200,32 @@ async def status() -> dict[str, Any]:
             "write_back": False,
             "extension": extension_enabled(),
         },
-        "stats": {"books": len(books)},
+        "stats": {"books": book_count},
     }
+
+
+# -- settings ------------------------------------------------------------
+
+@router.get("/settings")
+async def get_settings() -> dict[str, Any]:
+    """Runtime switches (no credentials). Never gated by ``enabled`` so a
+    client can discover why login/sync is refused and turn the integration on.
+    """
+    return load_settings()
+
+
+@router.put("/settings")
+async def update_settings(payload: WereadSettingsPatch) -> dict[str, Any]:
+    """Merge whitelisted switches; changes take effect on the next request."""
+    patch = payload.model_dump(exclude_none=True)
+    if not patch:
+        return load_settings()
+    try:
+        return save_settings(patch)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"settings_save_failed: {exc}"
+        ) from exc
 
 
 # -- login / logout ------------------------------------------------------
@@ -145,12 +245,28 @@ async def login_qr() -> dict[str, Any]:
         opened = await manager.open_login()
     except Exception as exc:
         _login_sessions.pop(account_id, None)
+        # The browser/network reason (missing Chromium, proxy, TLS reset) is
+        # operator-facing; the API only exposes a stable code.
+        logger.warning("weread login start failed: %s", exc, exc_info=True)
         raise HTTPException(status_code=500, detail=f"login_start_failed: {exc}") from exc
+    if opened.get("status") == "confirmed":
+        # The persistent profile was already signed in — finish the login
+        # immediately instead of presenting a QR the user cannot scan.
+        _login_sessions.pop(account_id, None)
+        await manager.stop()
+        await _finalize_login(account_id, opened.get("user_info") or {})
+        return {
+            "challenge_id": account_id,
+            "status": "confirmed",
+            "qr": None,
+            "login_url": opened.get("login_url") or WEREAD_BASE,
+            "content_mode": "user_selection",
+        }
     return {
         "challenge_id": account_id,
         "status": opened.get("status", "waiting"),
         "qr": opened.get("qr"),
-        "login_url": opened.get("login_url") or f"{WEREAD_BASE}/web/login",
+        "login_url": opened.get("login_url") or WEREAD_BASE,
         "content_mode": "user_selection",
     }
 
@@ -173,22 +289,8 @@ async def login_qr_poll(challenge_id: str) -> dict[str, Any]:
     status_now = result.get("status")
     if status_now == "confirmed":
         _login_sessions.pop(account_id, None)
-        user_info = result.get("user_info") or {}
-        user = user_info.get("user") or {}
-        _store().upsert_account(
-            account_id,
-            {
-                "display_name": str(user.get("nickName") or "").strip(),
-                "remote_user_hint": str(user.get("vids") or user.get("userName") or "").strip(),
-                "status": "bound",
-                "session_mode": "http_session",
-            },
-        )
-        # Probe the read-only surface once to warm the mapping.
-        try:
-            await _sync(account_id).probe()
-        except Exception:
-            pass
+        await manager.stop()
+        await _finalize_login(account_id, result.get("user_info") or {})
     return {
         "status": status_now,
         "detail": result.get("detail", ""),

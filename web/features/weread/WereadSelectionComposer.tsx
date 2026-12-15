@@ -12,6 +12,7 @@ import {
   type WereadBook,
   type WereadChapter,
 } from "@/lib/weread-api";
+import { wereadErrorText } from "./errors";
 
 const MAX_QUOTE_CHARS = 2000;
 
@@ -206,7 +207,7 @@ export function WereadSelectionComposer() {
             message.tone === "ok" ? "text-emerald-600" : "text-red-600"
           }`}
         >
-          {message.text}
+          {message.tone === "err" ? wereadErrorText(t, message.text) : message.text}
         </p>
       )}
 

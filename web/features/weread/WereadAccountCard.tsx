@@ -8,10 +8,13 @@ import {
   wereadLogout,
   wereadStatus,
   wereadSyncShelf,
+  wereadUpdateSettings,
   type WereadStatus,
 } from "@/lib/weread-api";
+import { Toggle } from "@/components/settings/Toggle";
 import { WereadLoginDialog } from "./WereadLoginDialog";
 import { WereadExtensionPanel } from "./WereadExtensionPanel";
+import { wereadErrorText } from "./errors";
 
 /**
  * Connection card for the WeRead companion: shows account state and drives the
@@ -22,7 +25,9 @@ export function WereadAccountCard() {
   const { t } = useTranslation();
   const [status, setStatus] = useState<WereadStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<"login" | "logout" | "sync" | null>(null);
+  const [busy, setBusy] = useState<"login" | "logout" | "sync" | "enable" | null>(
+    null,
+  );
   const [showLogin, setShowLogin] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,7 +48,24 @@ export function WereadAccountCard() {
   }, [refresh]);
 
   const state = status?.state ?? "unbound";
+  const enabled = Boolean(status?.enabled);
   const bound = state === "ok";
+
+  const handleEnabledChange = async (next: boolean) => {
+    setBusy("enable");
+    setError(null);
+    try {
+      const settings = await wereadUpdateSettings({ enabled: next });
+      setStatus((current) =>
+        current ? { ...current, enabled: settings.enabled } : current,
+      );
+      if (next) await refresh();
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const handleLogout = async () => {
     setBusy("logout");
@@ -84,26 +106,28 @@ export function WereadAccountCard() {
             </span>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                bound
+                enabled && bound
                   ? "bg-emerald-500/10 text-emerald-600"
                   : "bg-[var(--muted)] text-[var(--muted-foreground)]"
               }`}
             >
-              {bound
-                ? t("Connected")
-                : state === "expired"
-                  ? t("Session expired")
-                  : t("Not connected")}
+              {!enabled
+                ? t("Off")
+                : bound
+                  ? t("Connected")
+                  : state === "expired"
+                    ? t("Session expired")
+                    : t("Not connected")}
             </span>
           </div>
           <p className="mt-0.5 truncate text-[11px] text-[var(--muted-foreground)]">
-            {bound && status?.account?.display_name
+            {enabled && bound && status?.account?.display_name
               ? status.account.display_name
               : t("Scan a QR code to read your bookshelf and highlighted passages.")}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {bound ? (
+          {!enabled ? null : bound ? (
             <>
               <button
                 type="button"
@@ -139,8 +163,30 @@ export function WereadAccountCard() {
           )}
         </div>
       </div>
+      {!loading && status && !enabled && (
+        <div className="mt-3 flex items-start justify-between gap-3 rounded-lg border border-dashed border-[var(--border)] p-3">
+          <div className="min-w-0">
+            <p className="text-[12px] font-medium">
+              {t("WeRead integration is turned off.")}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+              {t(
+                "Turn it on to sign in, sync your bookshelf, and quote passages.",
+              )}
+            </p>
+          </div>
+          <Toggle
+            checked={enabled}
+            disabled={busy === "enable"}
+            onChange={(next) => void handleEnabledChange(next)}
+            label={t("Enable WeRead integration")}
+          />
+        </div>
+      )}
       {error && (
-        <p className="mt-3 text-[11px] text-red-600">{error}</p>
+        <p className="mt-3 text-[11px] text-red-600">
+          {wereadErrorText(t, error)}
+        </p>
       )}
       {loading && (
         <p className="mt-3 text-[11px] text-[var(--muted-foreground)]">
@@ -148,9 +194,12 @@ export function WereadAccountCard() {
         </p>
       )}
 
-      <WereadExtensionPanel
-        extensionEnabled={Boolean(status?.capabilities?.extension)}
-      />
+      {enabled && (
+        <WereadExtensionPanel
+          extensionEnabled={Boolean(status?.capabilities?.extension)}
+          onEnabled={refresh}
+        />
+      )}
 
       {showLogin && (
         <WereadLoginDialog

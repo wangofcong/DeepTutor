@@ -186,6 +186,174 @@ def test_account_isolation() -> None:
     store = WereadAccountStore()
     assert store.get_book("acct_b", BOOK) is None
     assert store.list_selections("acct_b", book_id=BOOK, limit=10) == []
+    assert store.count_books(ACCOUNT) == 1
+    assert store.count_books("acct_b") == 0
+
+
+def test_settings_read_never_requires_opt_in(monkeypatch) -> None:
+    """The settings endpoint must stay readable while ``enabled`` is false —
+    that is how the UI discovers the switch and turns it on."""
+    current = {"enabled": False, "extension_enabled": False}
+    monkeypatch.setattr(router_mod, "load_settings", lambda **kw: dict(current))
+    monkeypatch.setattr(router_mod, "is_enabled", lambda: False)
+
+    resp = client.get("/api/weread/settings")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["enabled"] is False
+
+    # login/sync still refuse the turn while the opt-in is off
+    resp = client.post("/api/weread/login/qr")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "weread_disabled"
+
+    status = client.get("/api/weread/status").json()
+    assert status["enabled"] is False
+
+
+def test_settings_put_only_accepts_whitelisted_switches(monkeypatch) -> None:
+    current = {"enabled": False, "extension_enabled": False, "browser_proxy": ""}
+    patches: list[dict[str, object]] = []
+
+    def fake_save(patch):
+        patches.append(dict(patch))
+        current.update({k: v for k, v in patch.items() if k in current})
+        return dict(current)
+
+    monkeypatch.setattr(router_mod, "load_settings", lambda **kw: dict(current))
+    monkeypatch.setattr(router_mod, "save_settings", fake_save)
+    monkeypatch.setattr(router_mod, "is_enabled", lambda: bool(current["enabled"]))
+
+    resp = client.put("/api/weread/settings", json={"enabled": True})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["enabled"] is True
+    assert patches == [{"enabled": True}]
+
+    resp = client.put("/api/weread/settings", json={"extension_enabled": True})
+    assert resp.status_code == 200
+    assert current["extension_enabled"] is True
+
+    # A bare host:port proxy is normalized to an HTTP(S) URL.
+    resp = client.put("/api/weread/settings", json={"browser_proxy": "127.0.0.1:7897"})
+    assert resp.status_code == 200
+    assert patches[-1] == {"browser_proxy": "http://127.0.0.1:7897"}
+    assert current["browser_proxy"] == "http://127.0.0.1:7897"
+
+    # Fields outside the patch surface (credentials/tuning) are rejected rather
+    # than silently dropped.
+    resp = client.put("/api/weread/settings", json={"login_mode": "cookie"})
+    assert resp.status_code == 422
+    resp = client.put("/api/weread/settings", json={"browser_proxy": "ftp://127.0.0.1"})
+    assert resp.status_code == 422
+
+
+def test_login_browser_proxy_prefers_the_runtime_setting(monkeypatch) -> None:
+    """Chromium ignores ``http(s)_proxy`` on Linux; the browser launch must
+    receive the resolved proxy (runtime setting first, then the environment)."""
+    from deeptutor.weread import auth as auth_mod
+    from deeptutor.weread import settings as weread_settings
+
+    configured = {"browser_proxy": ""}
+    monkeypatch.setattr(weread_settings, "load_settings", lambda **kw: dict(configured))
+    for key in auth_mod._PROXY_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    assert auth_mod._proxy_settings() is None
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://user:pass@127.0.0.1:7897")
+    assert auth_mod._proxy_settings() == {
+        "server": "http://127.0.0.1:7897",
+        "username": "user",
+        "password": "pass",
+    }
+
+    configured["browser_proxy"] = "127.0.0.1:7890"
+    assert auth_mod._proxy_url() == "http://127.0.0.1:7890"
+    assert auth_mod._proxy_settings() == {"server": "http://127.0.0.1:7890"}
+
+    # The landing page is the login entry; ``/web/login`` now 404s.
+    assert auth_mod.LOGIN_URL == auth_mod.WEREAD_BASE
+
+
+def test_check_user_info_accepts_top_level_user_payload() -> None:
+    """``/api/userInfo`` returns the user fields at the top level today; the
+    old nested ``{"user": ...}`` shape must also still be recognized."""
+    import asyncio
+
+    from deeptutor.weread.auth import BrowserSessionManager, extract_user_info
+
+    payload = {"userVid": 399719221, "name": "王聪", "avatar": "x"}
+    assert extract_user_info(payload)["name"] == "王聪"
+    assert extract_user_info({"user": {"nickName": "A", "vids": ["v1"]}})["nickName"] == "A"
+    assert extract_user_info({"errcode": -2012}) == {}
+
+    class FakeResponse:
+        status = 200
+
+        async def json(self):
+            return payload
+
+    class FakeRequest:
+        async def get(self, *args, **kwargs):
+            return FakeResponse()
+
+    class FakePage:
+        request = FakeRequest()
+
+    manager = BrowserSessionManager("probe", profile_dir=Path(tempfile.mkdtemp()))
+    manager._page = FakePage()
+    assert asyncio.run(manager._check_user_info()) == payload
+
+
+def test_login_poll_binds_top_level_user_payload(monkeypatch) -> None:
+    class FakeManager:
+        async def check_once(self):
+            return {
+                "status": "confirmed",
+                "user_info": {"userVid": 399719221, "name": "王聪"},
+            }
+
+        async def stop(self):
+            return None
+
+    MonkeyManager = FakeManager()
+    monkeypatch.setitem(router_mod._login_sessions, ACCOUNT, MonkeyManager)
+    resp = client.get(f"/api/weread/login/qr/{ACCOUNT}")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "confirmed"
+    account = WereadAccountStore().get_account(ACCOUNT)
+    assert account is not None
+    assert account["display_name"] == "王聪"
+    assert account["status"] == "bound"
+
+
+def test_shelf_html_state_maps_books_with_dual_ids() -> None:
+    """The shelf page is SSR HTML today; the index carries API ids and the
+    readerLink carries the 24-char web_book_id used for URLs and materials."""
+    from deeptutor.weread.sync import (
+        _extract_initial_state,
+        _map_shelf_book,
+        _shelf_book_ids,
+    )
+
+    html = (
+        '<script>window.__INITIAL_STATE__={"shelf":{"shelfIndexes":['
+        '{"bookId":"3300207233","idx":0},{"bookId":"2","idx":1}]}}</script>'
+    )
+    state = _extract_initial_state(html)
+    assert state is not None
+    assert _shelf_book_ids(state["shelf"]) == ["3300207233", "2"]
+
+    book = _map_shelf_book(
+        {
+            "bookId": "3300207233",
+            "title": "Book",
+            "readerLink": "https://weread.qq.com/web/reader/18932d30813abb773g013c66",
+        },
+        {"progress": 12, "readUpdateTime": 99},
+    )
+    assert book["web_book_id"] == "18932d30813abb773g013c66"
+    assert book["api_book_id"] == "3300207233"
+    assert book["progress_percent"] == 12
+    assert book["last_read_at"] == 99
 
 
 def test_module_service_idempotent() -> None:

@@ -14,6 +14,7 @@ import {
   type WereadBook,
   type WereadSelection,
 } from "@/lib/weread-api";
+import { wereadErrorText } from "./errors";
 
 /**
  * The user's most recent highlighted passages, each with a one-click
@@ -123,7 +124,11 @@ export function WereadRecentSelections() {
         )}
       </p>
 
-      {error && <p className="mt-3 text-[11px] text-red-600">{error}</p>}
+      {error && (
+        <p className="mt-3 text-[11px] text-red-600">
+          {wereadErrorText(t, error)}
+        </p>
+      )}
 
       <div className="mt-3 space-y-2">
         {loading && selections.length === 0 ? (

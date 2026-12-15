@@ -24,6 +24,7 @@ import {
   type WereadBookKb,
   type WereadDiscussion,
 } from "@/lib/weread-api";
+import { wereadErrorText } from "./errors";
 
 /**
  * Per-book ``weread_book`` KB management panel.
@@ -197,7 +198,11 @@ export function WereadBookKbPanel({
         ) : null}
       </div>
 
-      {error && <p className="mt-3 text-[11px] text-red-600">{error}</p>}
+      {error && (
+        <p className="mt-3 text-[11px] text-red-600">
+          {wereadErrorText(t, error)}
+        </p>
+      )}
 
       {!loading && kb && kb.status !== "absent" && (
         <>

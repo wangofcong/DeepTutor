@@ -13,6 +13,7 @@ import {
   type WereadBook,
 } from "@/lib/weread-api";
 import { WereadBookKbPanel } from "./WereadBookKbPanel";
+import { wereadErrorText } from "./errors";
 
 /**
  * The user's WeRead bookshelf. Open a book by creating/activating its
@@ -102,7 +103,11 @@ export function WereadShelfPanel() {
         </button>
       </div>
 
-      {error && <p className="mt-3 text-[11px] text-red-600">{error}</p>}
+      {error && (
+        <p className="mt-3 text-[11px] text-red-600">
+          {wereadErrorText(t, error)}
+        </p>
+      )}
 
       <div className="mt-3 space-y-2">
         {loading ? (

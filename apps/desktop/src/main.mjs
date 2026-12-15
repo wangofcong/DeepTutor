@@ -11,6 +11,7 @@ import { mountFileMenu } from './file-menu.mjs';
 import { resolveLanguage, translate } from './i18n.mjs';
 import { WINDOWS, LINUX, agentMarker, edition, targetId } from './platform.mjs';
 import { WereadBridge } from '../weread-bridge/bridge.mjs';
+import { WereadPanel } from '../weread-bridge/panel.mjs';
 import { createContentZoom } from './content-zoom.mjs';
 import { minWindowSize, restoreWindowBounds } from './window-bounds.mjs';
 import { killTree, withinTime } from './processes.mjs';
@@ -51,6 +52,7 @@ let view;
 let contentVisible = false;
 let worker;
 let wereadBridge;
+let wereadPanel;
 let state = { phase: 'starting', step: 'opening' };
 const PRIMARY_LANGUAGES = [
   { code: 'zh', label: '简体中文' },
@@ -294,6 +296,7 @@ function updateInterface(next) {
     && !paletteChanged
   ) return;
   ui = next;
+  wereadPanel?.updatePreferences({ language: ui.language, theme: ui.theme });
   buildMenu();
   applyThemeChrome();
   publish();
@@ -425,6 +428,7 @@ async function applyLanguagePreference(nextLanguage) {
   const language = normalizeAppLanguage(nextLanguage);
   if (ui.language !== language) {
     ui = { ...ui, language };
+    wereadPanel?.updatePreferences({ language: ui.language, theme: ui.theme });
     buildMenu();
     publish();
   }
@@ -443,6 +447,7 @@ async function applyThemePreference(nextPreference) {
   const theme = process.platform === 'darwin' ? resolveMacTheme(themePreference) : resolveChromeTheme(themePreference);
   const palette = resolvePalette(themePreference);
   ui = { ...ui, themePreference, palette, theme, chromeBg: null };
+  wereadPanel?.updatePreferences({ language: ui.language, theme: ui.theme });
   buildMenu();
   applyThemeChrome();
   publish();
@@ -498,8 +503,39 @@ function toggleAlwaysOnTop() {
   buildMenu();
 }
 
+function ensureWereadPanel() {
+  if (!window || window.isDestroyed() || !state.backendURL) return null;
+  if (wereadPanel && !wereadPanel.disposed) {
+    wereadPanel.setBackendURL(state.backendURL);
+    wereadPanel.updatePreferences({ language: ui.language, theme: ui.theme });
+    return wereadPanel;
+  }
+  wereadPanel = new WereadPanel({
+    hostWindow: window,
+    backendURL: state.backendURL,
+    language: ui.language,
+    theme: ui.theme,
+    headerHeight: HEADER_HEIGHT,
+    getMainContents: () => (view && !view.webContents.isDestroyed() ? view.webContents : null),
+  });
+  return wereadPanel;
+}
+
 function openWereadBridge() {
   if (!state.backendURL) return;
+  const panel = ensureWereadPanel();
+  if (panel) {
+    if (panel.isVisible()) {
+      panel.focus();
+      return;
+    }
+    void panel.open({}).then(result => {
+      if (!result?.ok) console.warn('Embedded WeRead reader did not open:', result?.error ?? 'unknown');
+    }).catch(error => {
+      console.error('Failed to open embedded WeRead reader:', error);
+    });
+    return;
+  }
   if (wereadBridge && wereadBridge.isOpen()) {
     wereadBridge.focus();
     return;
@@ -522,6 +558,7 @@ function watchInterface() {
 
 function hideContent() {
   clearTimeout(chromeSyncTimer);
+  wereadPanel?.hide();
   contentVisible = false;
   const current = view;
   view = undefined;
@@ -544,6 +581,7 @@ function layout() {
     width: bounds.width,
     height: bounds.height - HEADER_HEIGHT,
   });
+  wereadPanel?.relayout();
 }
 
 function scheduleLayout() {
@@ -586,6 +624,7 @@ async function openContent(ready, installed) {
   hideContent();
   const origin = new URL(ready.url).origin;
   const nextView = new WebContentsView({ webPreferences: {
+    preload: path.join(sourceDirectory, 'content-preload.cjs'),
     contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true,
     partition: 'persist:deeptutor',
   } });
@@ -642,6 +681,14 @@ async function openContent(ready, installed) {
 function trustedShell(event) {
   if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame
     || event.senderFrame.url !== shellURL) throw new Error('Untrusted desktop IPC caller');
+}
+
+function isTrustedContentView(event) {
+  return Boolean(view && event.sender === view.webContents && event.senderFrame === view.webContents.mainFrame);
+}
+
+function trustedContentView(event) {
+  if (!isTrustedContentView(event)) throw new Error('Untrusted desktop content IPC caller');
 }
 
 async function stopWorker() {
@@ -1109,6 +1156,12 @@ else {
       window.on("leave-full-screen", layout);
     }
   }
+  window.once('closed', () => {
+    wereadPanel?.dispose();
+    wereadPanel = null;
+    wereadBridge?.dispose();
+    wereadBridge = null;
+  });
   window.on('close', event => { if (!exitAllowed) { event.preventDefault(); app.quit(); } });
   ipcMain.on('desktop:status-sync', event => {
     trustedShell(event);
@@ -1130,6 +1183,37 @@ else {
       });
     },
   })) ipcMain.handle(`desktop:${channel}`, (event, ...args) => { trustedShell(event); return handler(...args); });
+  ipcMain.handle('desktop-weread:open', async (event, options = {}) => {
+    trustedContentView(event);
+    const panel = ensureWereadPanel();
+    if (!panel) return { ok: false, error: 'unavailable' };
+    const url = typeof options?.url === 'string' ? options.url : '';
+    const bookId = typeof options?.bookId === 'string' ? options.bookId : '';
+    const bounds = options?.bounds && typeof options.bounds === 'object' ? options.bounds : undefined;
+    let zoomFactor = 1;
+    try { zoomFactor = view.webContents.getZoomFactor(); } catch { /* default zoom */ }
+    try {
+      return await panel.open({ url, bookId, bounds, zoomFactor });
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  });
+  ipcMain.on('desktop-weread:set-bounds', (event, bounds) => {
+    if (!isTrustedContentView(event)) return;
+    if (!wereadPanel || !bounds || typeof bounds !== 'object') return;
+    let zoomFactor = 1;
+    try { zoomFactor = view.webContents.getZoomFactor(); } catch { /* default zoom */ }
+    wereadPanel.setBounds(bounds, zoomFactor);
+  });
+  ipcMain.handle('desktop-weread:close', (event) => {
+    trustedContentView(event);
+    wereadPanel?.hide();
+    return { ok: true };
+  });
+  ipcMain.handle('desktop-weread:status', (event) => {
+    trustedContentView(event);
+    return { open: Boolean(wereadPanel?.isVisible()) };
+  });
   buildMenu();
   watchInterface();
   if (!shellReady) {

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { BookOpen, Check, Loader2 } from "lucide-react";
 
 import { wereadListBookKbs, type WereadBookKb } from "@/lib/weread-api";
+import { wereadErrorText } from "./errors";
 
 /**
  * WeRead per-book KB picker.
@@ -124,7 +125,11 @@ export function WereadBookKbPicker({
   }
 
   if (error) {
-    return <p className="px-3 py-3 text-[11px] text-red-600">{error}</p>;
+    return (
+      <p className="px-3 py-3 text-[11px] text-red-600">
+        {wereadErrorText(t, error)}
+      </p>
+    );
   }
 
   if (rows.length === 0) {

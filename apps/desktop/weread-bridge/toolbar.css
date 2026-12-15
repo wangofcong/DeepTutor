@@ -75,6 +75,10 @@ button {
   white-space: nowrap;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 button.icon {
   width: 28px;
   height: 28px;

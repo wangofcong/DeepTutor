@@ -12,7 +12,9 @@ unresolved the sync returns ``id_unresolved`` instead of guessing.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+import re
 from typing import Any
 
 from deeptutor.weread.account_store import WereadAccountStore, now
@@ -75,24 +77,75 @@ class WereadSyncService:
     # -- shelf -------------------------------------------------------------
 
     async def sync_shelf(self, *, limit: int = 200) -> dict[str, Any]:
-        """Synchronise the bookshelf into ``weread_books``."""
+        """Synchronise the bookshelf into ``weread_books``.
+
+        The web shelf is server-rendered today: ``GET /web/shelf`` returns an
+        HTML page whose ``window.__INITIAL_STATE__`` carries the full ordered
+        ``shelfIndexes`` list, while book metadata is fetched in batches from
+        ``POST /web/shelf/syncBook``. Older builds returned JSON directly;
+        both shapes are accepted.
+        """
         if not self.session.has_saved_session():
             return {"ok": False, "error": "unbound"}
         async with await self.http() as client:
-            resp = await client.get("/web/shelf", params={"count": limit})
+            resp = await client.get("/web/shelf")
             if resp.status_code != 200:
                 return {"ok": False, "error": f"shelf {resp.status_code}"}
-            payload = resp.json()
-        books = _extract_shelf_books(payload)
+            content_type = (resp.headers.get("content-type") or "").lower()
+            raw_books: list[dict[str, Any]] = []
+            progress: dict[str, dict[str, Any]] = {}
+            if "json" in content_type:
+                raw_books = _extract_shelf_books(resp.json())
+            else:
+                state = _extract_initial_state(resp.text)
+                if state is None:
+                    return {"ok": False, "error": "shelf_parse_failed"}
+                shelf = state.get("shelf") if isinstance(state.get("shelf"), dict) else {}
+                book_ids = _shelf_book_ids(shelf)[: max(0, limit)]
+                if not book_ids:
+                    raw_books = _shelf_books_from_state(shelf)
+                for start in range(0, len(book_ids), 100):
+                    batch = book_ids[start : start + 100]
+                    sync_resp = await client.post(
+                        "/web/shelf/syncBook",
+                        json={
+                            "bookIds": batch,
+                            "count": 100,
+                            "isArchive": None,
+                            "currentArchiveId": None,
+                            "loadMore": True,
+                        },
+                    )
+                    if sync_resp.status_code != 200:
+                        return {
+                            "ok": False,
+                            "error": f"shelf_sync {sync_resp.status_code}",
+                        }
+                    try:
+                        data = sync_resp.json()
+                    except Exception:
+                        return {"ok": False, "error": "shelf_parse_failed"}
+                    raw_books.extend(
+                        b
+                        for b in (data.get("books") or data.get("booksAndArchives") or [])
+                        if isinstance(b, dict)
+                    )
+                    for entry in data.get("bookProgress") or []:
+                        if isinstance(entry, dict) and entry.get("bookId") is not None:
+                            progress[str(entry["bookId"])] = entry
         material_ids = {}
-        for raw in books:
-            book = _map_shelf_book(raw)
+        count = 0
+        for raw in raw_books[: max(0, limit)]:
+            book = _map_shelf_book(raw, progress.get(str(raw.get("bookId") or "")))
+            if not book["web_book_id"]:
+                continue
             material_id = _material_id(self.account_id, book["web_book_id"])
             book["material_id"] = material_id
             book["synced_at"] = now()
             material_ids[book["web_book_id"]] = material_id
             self.store.upsert_book(self.account_id, book)
-        return {"ok": True, "count": len(books), "material_ids": material_ids}
+            count += 1
+        return {"ok": True, "count": count, "material_ids": material_ids}
 
     async def sync_toc(self, web_book_id: str) -> dict[str, Any]:
         """Resolve the api_book_id then synchronise the TOC for one book."""
@@ -340,27 +393,104 @@ def _notify_kb_note_removed(account_id: str, web_book_id: str, note_id: str) -> 
 
 
 def _extract_shelf_books(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    """Tolerantly find the book list in a shelf response."""
-    for key in ("books", "data", "bookList"):
+    """Tolerantly find the book list in a shelf JSON response."""
+    for key in ("books", "data", "bookList", "booksAndArchives"):
         value = payload.get(key)
         if isinstance(value, list):
             return [v for v in value if isinstance(v, dict)]
     return []
 
 
-def _map_shelf_book(raw: dict[str, Any]) -> dict[str, Any]:
+def _extract_initial_state(html: str) -> dict[str, Any] | None:
+    """Extract ``window.__INITIAL_STATE__`` from the server-rendered shelf."""
+    marker = "window.__INITIAL_STATE__="
+    start = html.find(marker)
+    if start < 0:
+        return None
+    try:
+        state, _ = json.JSONDecoder().raw_decode(html, start + len(marker))
+    except Exception:
+        logger.debug("could not parse shelf initial state", exc_info=True)
+        return None
+    return state if isinstance(state, dict) else None
+
+
+def _shelf_book_ids(shelf: dict[str, Any]) -> list[str]:
+    """Ordered API ids from the shelf index (all books, not just page one)."""
+    for key in ("shelfIndexes", "rawIndexes"):
+        value = shelf.get(key)
+        if not isinstance(value, list):
+            continue
+        ids: list[str] = []
+        seen: set[str] = set()
+        for item in value:
+            if not isinstance(item, dict):
+                continue
+            book_id = str(item.get("bookId") or "").strip()
+            if book_id and book_id not in seen:
+                seen.add(book_id)
+                ids.append(book_id)
+        if ids:
+            return ids
+    return []
+
+
+def _shelf_books_from_state(shelf: dict[str, Any]) -> list[dict[str, Any]]:
+    for key in ("booksAndArchives", "rawBooks", "books"):
+        value = shelf.get(key)
+        if isinstance(value, list):
+            books = [v for v in value if isinstance(v, dict)]
+            if books:
+                return books
+    return []
+
+
+_READER_LINK_RE = re.compile(r"/web/reader/([A-Za-z0-9]+)")
+
+
+def _web_book_id_from_reader_link(link: Any) -> str:
+    match = _READER_LINK_RE.search(str(link or ""))
+    return match.group(1) if match else ""
+
+
+def _as_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _map_shelf_book(
+    raw: dict[str, Any], progress: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Map a raw shelf book into a ``weread_books`` row (web_book_id keyed)."""
-    web_book_id = str(raw.get("bookId") or raw.get("book_id") or "").strip()
+    api_book_id = str(raw.get("bookId") or raw.get("book_id") or "").strip()
+    web_book_id = (
+        str(raw.get("web_book_id") or "").strip()
+        or _web_book_id_from_reader_link(raw.get("readerLink") or raw.get("reader_link"))
+        or api_book_id
+    )
+    prog = progress if isinstance(progress, dict) else {}
+    progress_value = prog.get("progress")
+    if progress_value is None:
+        progress_value = raw.get("progress") or raw.get("readingProgress") or 0
+    last_read_value = (
+        prog.get("readUpdateTime")
+        or raw.get("lastReadTime")
+        or raw.get("readUpdateTime")
+        or raw.get("updateTime")
+        or 0
+    )
     return {
         "web_book_id": web_book_id,
-        "api_book_id": str(raw.get("bookId") or "").strip(),
+        "api_book_id": api_book_id,
         "title": str(raw.get("title") or "").strip(),
         "author": str(raw.get("author") or "").strip(),
         "cover_url": str(raw.get("cover") or raw.get("coverUrl") or "").strip(),
         "category": str(raw.get("category") or "").strip(),
         "status": str(raw.get("status") or raw.get("readingStatus") or "shelf").strip(),
-        "progress_percent": float(raw.get("progress") or raw.get("readingProgress") or 0),
-        "last_read_at": float(raw.get("lastReadTime") or raw.get("last_read_time") or 0),
+        "progress_percent": _as_float(progress_value),
+        "last_read_at": _as_float(last_read_value),
         "chapter_count": int(raw.get("chapterCount") or raw.get("chapter_count") or 0),
         "web_url": f"{WEREAD_BASE}/web/reader/{web_book_id}" if web_book_id else "",
         "metadata_json": {"raw_keys": sorted(raw.keys())} if raw else {},

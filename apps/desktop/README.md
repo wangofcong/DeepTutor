@@ -125,8 +125,13 @@ minimize and the focused editor's shortcuts for cut, copy, paste, undo, redo and
 select all. macOS keeps its existing menu structure.
 
 Quitting stops the services this app started. It does not stop a separately
-running `deeptutor start`. Web content has no preload, Node integration or
-desktop IPC privileges; only the private shell page owns the native bridge.
+running `deeptutor start`. Web content gets only a narrow preload exposing the
+embedded WeRead reader panel (`window.desktopWeread`: open/close/bounds);
+it has no Node integration or filesystem/shell privileges. Only the private
+shell page owns the native bridge. The embedded reader is a separate sandboxed
+`WebContentsView` restricted to `https://weread.qq.com` with its own persistent
+profile; passages captured there are sent to DeepTutor only when the user
+clicks **Quote Selection**.
 
 In Windows conversations, click a file to preview it. The right-click menu
 also lets you save the conversation copy or copy readable text. If the

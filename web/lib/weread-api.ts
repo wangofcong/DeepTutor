@@ -12,6 +12,8 @@ import { apiFetch, apiUrl } from "@/lib/api";
 const BASE = "/api/weread";
 
 export interface WereadStatus {
+  /** Runtime opt-in (design §16); login/sync are refused while false. */
+  enabled: boolean;
   state: "unbound" | "ok" | "expired" | "degraded";
   session_mode: string;
   content_mode: string;
@@ -156,6 +158,18 @@ function del<T>(path: string, fallback = "Request failed"): Promise<T> {
   return parse<T>(path, { method: "DELETE" }, fallback);
 }
 
+function put<T>(path: string, body?: unknown, fallback = "Request failed"): Promise<T> {
+  return parse<T>(
+    path,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    },
+    fallback,
+  );
+}
+
 function patch<T>(path: string, body?: unknown, fallback = "Request failed"): Promise<T> {
   return parse<T>(
     path,
@@ -168,8 +182,39 @@ function patch<T>(path: string, body?: unknown, fallback = "Request failed"): Pr
   );
 }
 
+export interface WereadSettings {
+  enabled: boolean;
+  login_mode: string;
+  /** HTTP(S) proxy for the QR login browser; empty uses the backend env. */
+  browser_proxy: string;
+  session_mode: string;
+  content_mode: string;
+  selection_max_chars: number;
+  notes_sync_interval_seconds: number;
+  book_kb_enabled: boolean;
+  book_kb_auto_create: boolean;
+  book_kb_auto_index_discussions: boolean;
+  book_kb_rag_provider: string;
+  book_kb_retrieval_top_k: number;
+  book_kb_discussion_max_chars: number;
+  desktop_bridge_enabled: boolean;
+  extension_enabled: boolean;
+  retention_days: number;
+  log_content: boolean;
+}
+
 export function wereadStatus(): Promise<WereadStatus> {
   return get("/status", "Failed to read WeRead status");
+}
+
+export function wereadGetSettings(): Promise<WereadSettings> {
+  return get("/settings", "Failed to read WeRead settings");
+}
+
+export function wereadUpdateSettings(
+  patch: Partial<WereadSettings>,
+): Promise<WereadSettings> {
+  return put("/settings", patch, "Failed to update WeRead settings");
 }
 
 export function wereadStartLogin(): Promise<WereadLoginStart> {

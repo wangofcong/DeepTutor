@@ -9,12 +9,16 @@ import {
   wereadListExtensionDevices,
   wereadRevokeAllExtensionDevices,
   wereadRevokeExtensionDevice,
+  wereadUpdateSettings,
   type WereadExtensionDevice,
 } from "@/lib/weread-api";
+import { wereadErrorText } from "./errors";
 
 interface Props {
   /** Mirrors status.capabilities.extension — the opt-in runtime gate. */
   extensionEnabled: boolean;
+  /** Refresh the account status after the opt-in flag flips. */
+  onEnabled?: () => void | Promise<void>;
 }
 
 /**
@@ -24,13 +28,18 @@ interface Props {
  * in local component state only — the backend stores just its hash), and lists
  * paired devices so the user can revoke them. Device keys never appear here.
  */
-export function WereadExtensionPanel({ extensionEnabled }: Props) {
+export function WereadExtensionPanel({
+  extensionEnabled,
+  onEnabled,
+}: Props) {
   const { t } = useTranslation();
   const [token, setToken] = useState<string | null>(null);
   const [expiresIn, setExpiresIn] = useState(0);
   const [copied, setCopied] = useState(false);
   const [devices, setDevices] = useState<WereadExtensionDevice[]>([]);
-  const [busy, setBusy] = useState<"token" | "revoke" | "revokeAll" | null>(null);
+  const [busy, setBusy] = useState<
+    "token" | "revoke" | "revokeAll" | "enable" | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadDevices = useCallback(async () => {
@@ -44,6 +53,19 @@ export function WereadExtensionPanel({ extensionEnabled }: Props) {
   useEffect(() => {
     if (extensionEnabled) void loadDevices();
   }, [extensionEnabled, loadDevices]);
+
+  const handleEnable = async () => {
+    setBusy("enable");
+    setError(null);
+    try {
+      await wereadUpdateSettings({ extension_enabled: true });
+      await onEnabled?.();
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const handleGenerate = async () => {
     setBusy("token");
@@ -104,10 +126,25 @@ export function WereadExtensionPanel({ extensionEnabled }: Props) {
           <Puzzle size={14} className="text-[var(--muted-foreground)]" />
           {t("Chrome extension")}
         </div>
-        <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">
-          {t("Chrome extension is disabled.")}{" "}
-          {t("Enable it in the WeRead settings.")}
-        </p>
+        <div className="mt-1 flex items-start justify-between gap-3">
+          <p className="text-[11px] text-[var(--muted-foreground)]">
+            {t("Chrome extension is disabled.")}
+          </p>
+          <button
+            type="button"
+            onClick={handleEnable}
+            disabled={busy !== null}
+            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-[11px] font-medium hover:bg-[var(--muted)] disabled:opacity-50"
+          >
+            <Puzzle size={12} />
+            {busy === "enable" ? t("Enabling…") : t("Enable extension")}
+          </button>
+        </div>
+        {error && (
+          <p className="mt-2 text-[11px] text-red-600">
+            {wereadErrorText(t, error)}
+          </p>
+        )}
       </div>
     );
   }
@@ -227,7 +264,11 @@ export function WereadExtensionPanel({ extensionEnabled }: Props) {
         </ul>
       )}
 
-      {error && <p className="mt-2 text-[11px] text-red-600">{error}</p>}
+      {error && (
+        <p className="mt-2 text-[11px] text-red-600">
+          {wereadErrorText(t, error)}
+        </p>
+      )}
     </div>
   );
 }

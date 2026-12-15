@@ -17,6 +17,9 @@ from deeptutor.services.file_io import atomic_write_json
 DEFAULT_SETTINGS: dict[str, Any] = {
     "enabled": False,
     "login_mode": "browser_qr",
+    # Optional HTTP(S) proxy for the QR login browser. Empty means "use the
+    # standard HTTPS_PROXY/HTTP_PROXY environment variables if present".
+    "browser_proxy": "",
     "session_mode": "http_session",
     "content_mode": "user_selection",
     "selection_max_chars": 2000,
@@ -27,7 +30,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "book_kb_rag_provider": "",
     "book_kb_retrieval_top_k": 6,
     "book_kb_discussion_max_chars": 4000,
-    "desktop_bridge_enabled": False,
+    # Embedded desktop browser/capture is desktop-only and on by default;
+    # users can turn it off in WeRead settings.
+    "desktop_bridge_enabled": True,
     "extension_enabled": False,
     "retention_days": 0,
     "log_content": False,

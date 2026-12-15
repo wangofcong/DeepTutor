@@ -454,6 +454,20 @@ class WereadAccountStore:
         finally:
             conn.close()
 
+    def count_books(self, account_id: str) -> int:
+        if not account_id:
+            return 0
+        self._init()
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM weread_books WHERE account_id = ?",
+                (account_id,),
+            ).fetchone()
+            return int(row["n"]) if row is not None else 0
+        finally:
+            conn.close()
+
     def update_book_api_id(
         self, account_id: str, web_book_id: str, api_book_id: str, id_source: str
     ) -> None:

@@ -9,6 +9,7 @@ import {
   wereadStartLogin,
   type WereadLoginPoll,
 } from "@/lib/weread-api";
+import { wereadErrorText } from "./errors";
 
 type PollState = "starting" | "waiting" | "confirmed" | "expired" | "error";
 
@@ -36,6 +37,10 @@ export function WereadLoginDialog({
   const [detail, setDetail] = useState("");
   const [challengeId, setChallengeId] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const onConfirmedRef = useRef(onConfirmed);
+  useEffect(() => {
+    onConfirmedRef.current = onConfirmed;
+  }, [onConfirmed]);
 
   // Start the login once, on mount.
   useEffect(() => {
@@ -44,6 +49,12 @@ export function WereadLoginDialog({
       try {
         const started = await wereadStartLogin();
         if (cancelled) return;
+        if (started.status === "confirmed") {
+          // The persistent login profile was already signed in.
+          setState("confirmed");
+          void onConfirmedRef.current();
+          return;
+        }
         setQr(started.qr ?? null);
         setLoginUrl(started.login_url);
         setChallengeId(started.challenge_id);
@@ -132,7 +143,9 @@ export function WereadLoginDialog({
           ) : state === "error" ? (
             <div className="flex size-48 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] text-center">
               <p className="px-4 text-[11px] text-red-600">
-                {detail || t("Failed to start login.")}
+                {detail
+                  ? wereadErrorText(t, detail)
+                  : t("Failed to start login.")}
               </p>
             </div>
           ) : qr ? (

@@ -25,6 +25,7 @@
       logoutConfirm: 'Log out of WeRead and clear the reader session?',
       pageGone: 'The reader page stopped unexpectedly. Refresh to continue.',
       copiedClipboard: 'Read from clipboard. Click “Quote Selection” to send it.',
+      close: 'Close reader',
     },
     zh: {
       book: '微信读书',
@@ -47,6 +48,7 @@
       logoutConfirm: '退出微信读书并清除阅读器会话？',
       pageGone: '阅读器页面意外退出，请刷新继续。',
       copiedClipboard: '已从剪贴板读取，点击「引用选中文本」发送。',
+      close: '关闭阅读器',
     },
   };
 
@@ -65,6 +67,7 @@
     clipboard: $('clipboard'),
     send: $('send'),
     logout: $('logout'),
+    close: $('close'),
     toast: $('toast'),
   };
 
@@ -76,6 +79,7 @@
   }
 
   function applyState(next) {
+    const languageChanged = Boolean(next.language && next.language !== language);
     if (next.language) language = next.language;
     if (next.theme) document.documentElement.dataset.theme = next.theme === 'dark' || next.theme === 'glass' ? 'dark' : 'light';
     state = { ...state, ...next };
@@ -85,7 +89,9 @@
     els.back.disabled = !canGoBack;
     els.forward.disabled = !canGoForward;
     els.send.disabled = !pending;
+    els.close.hidden = !state.embedded;
     if (pending?.chapterTitle) els.chapter.textContent = pending.chapterTitle;
+    if (languageChanged) translateStatic();
   }
 
   function showToast(message, error = false, duration = 4200) {
@@ -126,6 +132,8 @@
   setTitle(els.home, 'home');
   setTitle(els.clipboard, 'clipboard');
   setTitle(els.logout, 'logout');
+  setTitle(els.close, 'close');
+  els.close.hidden = true;
 
   els.back.addEventListener('click', () => void window.wereadBridge.back());
   els.forward.addEventListener('click', () => void window.wereadBridge.forward());
@@ -134,9 +142,10 @@
   els.send.addEventListener('click', () => void sendSelection());
   els.clipboard.addEventListener('click', () => void readClipboard());
   els.logout.addEventListener('click', () => void logout());
+  els.close.addEventListener('click', () => void window.wereadBridge.close?.());
 
   // Keep the send label translated after a language change.
-  const translateStatic = () => {
+  function translateStatic() {
     els.send.textContent = t('send');
     els.clipboard.textContent = t('clipboard');
     els.logout.textContent = t('logout');
@@ -146,7 +155,8 @@
     setTitle(els.home, 'home');
     setTitle(els.clipboard, 'clipboard');
     setTitle(els.logout, 'logout');
-  };
+    setTitle(els.close, 'close');
+  }
 
   window.wereadBridge.onState(applyState);
   window.wereadBridge.init().then(next => { translateStatic(); applyState(next); });

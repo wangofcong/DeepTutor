@@ -30,6 +30,11 @@ import {
   type ReaderActionPayload,
 } from "@/lib/reading-reader-action";
 import { scopedUrl } from "@/lib/workspace-scope";
+import {
+  elementBounds,
+  getDesktopWeread,
+} from "@/lib/desktop-weread";
+import { parseWereadUrl } from "@/lib/weread-api";
 import { citationTargetFromHref, readingPassageHref } from "@/lib/reading-citations";
 import {
   fetchExport,
@@ -116,7 +121,17 @@ function locationEntry(
  * lives. An empty unit has no selectable text, so annotations stay impossible
  * here — that is the point of the design, not a gap.
  */
-function WereadEmptyUnit({ material }: { material: MaterialDetail }) {
+function WereadEmptyUnit({
+  material,
+  desktopAvailable = false,
+  opening = false,
+  onOpenEmbedded,
+}: {
+  material: MaterialDetail;
+  desktopAvailable?: boolean;
+  opening?: boolean;
+  onOpenEmbedded?: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-col items-center gap-3 py-14 text-center">
@@ -130,7 +145,17 @@ function WereadEmptyUnit({ material }: { material: MaterialDetail }) {
           "You have not quoted this chapter yet. Read it in WeRead, then quote the passages you want to discuss.",
         )}
       </p>
-      {material.source_url && (
+      {desktopAvailable && onOpenEmbedded ? (
+        <button
+          type="button"
+          onClick={onOpenEmbedded}
+          disabled={opening}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 text-[12px] font-semibold text-[var(--primary-foreground)] transition hover:opacity-90 disabled:opacity-60"
+        >
+          <BookOpen size={14} aria-hidden="true" />
+          {opening ? t("Opening WeRead…") : t("Read in WeRead")}
+        </button>
+      ) : material.source_url ? (
         <a
           href={material.source_url}
           target="_blank"
@@ -140,7 +165,7 @@ function WereadEmptyUnit({ material }: { material: MaterialDetail }) {
           <BookOpen size={14} aria-hidden="true" />
           {t("Read in WeRead")}
         </a>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -303,6 +328,112 @@ export function ReaderPane({
   const [unavailableMaterials, setUnavailableMaterials] = useState<Set<string>>(
     new Set(),
   );
+  const readerBodyRef = useRef<HTMLDivElement | null>(null);
+  const embeddedWereadUrlRef = useRef<string | null>(null);
+  const [desktopWereadAvailable, setDesktopWereadAvailable] = useState(false);
+  const [embeddedWereadOpen, setEmbeddedWereadOpen] = useState(false);
+  const [wereadOpening, setWereadOpening] = useState(false);
+
+  useEffect(() => {
+    const bridge = getDesktopWeread();
+    if (!bridge) return;
+    setDesktopWereadAvailable(true);
+    let active = true;
+    bridge.onState((state) => {
+      if (!active) return;
+      if (!state?.open) {
+        setEmbeddedWereadOpen(false);
+        setWereadOpening(false);
+      }
+    });
+    return () => {
+      active = false;
+      bridge.offState();
+      void bridge.close().catch(() => {});
+    };
+  }, []);
+
+  const closeEmbeddedWeread = useCallback(() => {
+    setEmbeddedWereadOpen(false);
+    embeddedWereadUrlRef.current = null;
+    const bridge = getDesktopWeread();
+    if (bridge) void bridge.close().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!embeddedWereadOpen) return;
+    const bridge = getDesktopWeread();
+    const element = readerBodyRef.current;
+    if (!bridge || !element) return;
+    const sync = () => {
+      const bounds = elementBounds(element);
+      if (bounds) bridge.setBounds(bounds);
+    };
+    sync();
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(sync);
+    };
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(schedule);
+    observer?.observe(element);
+    window.addEventListener("resize", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("resize", schedule);
+    };
+  }, [embeddedWereadOpen]);
+
+  useEffect(() => {
+    if (!embeddedWereadOpen) return;
+    if (
+      material?.source_kind === "weread" &&
+      material.source_url &&
+      material.source_url === embeddedWereadUrlRef.current
+    ) {
+      return;
+    }
+    closeEmbeddedWeread();
+  }, [closeEmbeddedWeread, embeddedWereadOpen, material]);
+
+  const openEmbeddedWeread = useCallback(async () => {
+    if (wereadOpening || !material?.source_url) return;
+    const bridge = getDesktopWeread();
+    if (!bridge) return;
+    const bounds = elementBounds(readerBodyRef.current);
+    if (!bounds) {
+      setError(t("Could not open the embedded WeRead reader."));
+      return;
+    }
+    setWereadOpening(true);
+    try {
+      const result = await bridge.open({
+        url: material.source_url,
+        bookId: parseWereadUrl(material.source_url) ?? undefined,
+        bounds,
+      });
+      if (!result?.ok) {
+        setError(
+          result?.error === "desktop_bridge_disabled"
+            ? t("The desktop WeRead reader is disabled. Enable it in WeRead settings.")
+            : t("Could not open the embedded WeRead reader."),
+        );
+        setEmbeddedWereadOpen(false);
+        embeddedWereadUrlRef.current = null;
+        return;
+      }
+      embeddedWereadUrlRef.current = material.source_url;
+      setEmbeddedWereadOpen(true);
+    } catch {
+      setError(t("Could not open the embedded WeRead reader."));
+    } finally {
+      setWereadOpening(false);
+    }
+  }, [material, setError, t, wereadOpening]);
 
   useEffect(() => {
     if (!showMoreTools) return;
@@ -961,6 +1092,18 @@ export function ReaderPane({
   const menuItems = useMemo<WorkspaceMenuItem[] | null>(() => {
     if (!material) return null;
     const items: WorkspaceMenuItem[] = [];
+    if (
+      desktopWereadAvailable &&
+      material.source_kind === "weread" &&
+      material.source_url
+    ) {
+      items.push({
+        key: "weread-reader",
+        icon: BookOpen,
+        label: t("Read in WeRead"),
+        onSelect: () => void openEmbeddedWeread(),
+      });
+    }
     if (hasHistory) {
       items.push({
         key: "history",
@@ -1011,10 +1154,12 @@ export function ReaderPane({
     return items;
   }, [
     autoJump,
+    desktopWereadAvailable,
     exporting,
     hasHistory,
     locationHistory,
     material,
+    openEmbeddedWeread,
     ownAnnotationList,
     runExport,
     showAnnotations,
@@ -1275,7 +1420,7 @@ export function ReaderPane({
       )}
 
       <div className="relative flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1">
+        <div ref={readerBodyRef} className="relative min-w-0 flex-1">
           {loadingMaterial ? (
             <div className="flex h-full items-center justify-center gap-2 text-[12px] text-[var(--muted-foreground)]">
               <Loader2 size={14} className="animate-spin" />
@@ -1348,10 +1493,24 @@ export function ReaderPane({
               headingJump={headingJump}
               emptyUnitFallback={
                 material.source_kind === "weread" ? (
-                  <WereadEmptyUnit material={material} />
+                  <WereadEmptyUnit
+                    material={material}
+                    desktopAvailable={desktopWereadAvailable}
+                    opening={wereadOpening}
+                    onOpenEmbedded={() => void openEmbeddedWeread()}
+                  />
                 ) : undefined
               }
             />
+          )}
+          {embeddedWereadOpen && (
+            <div
+              className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[var(--background)] text-[12px] text-[var(--muted-foreground)]"
+              aria-hidden="true"
+            >
+              <Loader2 size={14} className="animate-spin" />
+              {t("Opening WeRead…")}
+            </div>
           )}
         </div>
 
