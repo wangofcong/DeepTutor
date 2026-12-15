@@ -24,18 +24,20 @@
       chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
         const tab = tabs && tabs[0];
         if (!tab || tab.id == null) {
-          resolve(null);
+          resolve({ unreachable: true });
           return;
         }
         chrome.tabs.sendMessage(
           tab.id,
           { type: peek ? "weread-peek-capture" : "weread-get-capture" },
           (response) => {
-            if (chrome.runtime.lastError) {
-              resolve(null);
+            if (chrome.runtime.lastError || !response) {
+              // No content script in this tab: not a WeRead page, or the
+              // extension was reloaded/updated after the tab was opened.
+              resolve({ unreachable: true });
               return;
             }
-            resolve(response && response.ok ? response : null);
+            resolve(response.ok ? response : null);
           }
         );
       });
@@ -54,7 +56,11 @@
   (async () => {
     // Peek (not drain) so the actual send still finds the capture.
     const capture = await askActiveTabForCapture(true);
-    if (capture && capture.hasCapture) {
+    if (capture && capture.unreachable) {
+      quoteEl.textContent =
+        "未连接到微信读书页面：请确认当前标签是 weread.qq.com；若扩展刚更新/重载，请刷新微信读书页面（F5）后再试。";
+      sendBtn.disabled = true;
+    } else if (capture && capture.hasCapture) {
       quoteEl.textContent = capture.quote;
       sendBtn.disabled = false;
     } else {

@@ -114,8 +114,9 @@ async function askCapture(tabId) {
     });
     return response && response.ok ? response : null;
   } catch (_err) {
-    // Content script not injected (e.g. page loaded before the extension).
-    return null;
+    // No content script in this tab: not WeRead, or the tab predates the
+    // extension being loaded/reloaded — the popup tells the user to refresh.
+    return "unreachable";
   }
 }
 
@@ -129,6 +130,15 @@ async function sendActiveTab(tabId, { silentNoBook = false } = {}) {
   }
 
   const capture = await askCapture(tabId);
+  if (capture === "unreachable") {
+    if (notifyThrottled()) {
+      notify(
+        "无法连接微信读书页面",
+        "若扩展刚更新/重载，请刷新微信读书页面（F5）后重试。"
+      );
+    }
+    return { ok: false, error: "content_unreachable" };
+  }
   if (!capture || !capture.hasCapture || !capture.quote) {
     if (notifyThrottled()) {
       notify(
