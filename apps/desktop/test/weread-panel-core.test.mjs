@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import {
   computePanelBounds,
   fullPanelBounds,
   normalizeProxyConfig,
+  normalizeWereadCookies,
   readerUrlFor,
   splitPanelBounds,
+  toElectronCookie,
+  wereadCookiePath,
 } from '../weread-bridge/panel-core.mjs';
 
 const READER_URL = 'https://weread.qq.com/web/reader/77c32940813abc1c9g011757';
@@ -86,4 +90,76 @@ test('normalizeProxyConfig accepts http(s) hosts and drops credentials', () => {
   });
   assert.deepEqual(normalizeProxyConfig('ftp://127.0.0.1:21'), { mode: 'system' });
   assert.deepEqual(normalizeProxyConfig('not a url'), { mode: 'system' });
+});
+
+test('wereadCookiePath resolves the desktop local-admin cookie jar', () => {
+  const root = '/tmp/deeptutor-home';
+  assert.equal(
+    wereadCookiePath(root),
+    path.join(
+      root,
+      'data',
+      'system',
+      'user-secrets',
+      'local-admin',
+      'weread',
+      'local-admin',
+      'cookies.json',
+    ),
+  );
+  assert.equal(wereadCookiePath(''), null);
+  assert.equal(wereadCookiePath(root, '../escape'), null);
+});
+
+test('toElectronCookie converts WeRead Playwright cookies only', () => {
+  assert.deepEqual(
+    toElectronCookie({
+      name: 'wr_skey',
+      value: 'secret-value',
+      domain: '.weread.qq.com',
+      path: '/',
+      expires: 1893456000,
+      httpOnly: true,
+      secure: true,
+      sameSite: 'Lax',
+    }),
+    {
+      url: 'https://weread.qq.com/',
+      name: 'wr_skey',
+      value: 'secret-value',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'lax',
+      domain: '.weread.qq.com',
+      expirationDate: 1893456000,
+    },
+  );
+  assert.equal(
+    toElectronCookie({ name: 'a', value: 'b', domain: 'evil.com' }),
+    null,
+  );
+  assert.equal(
+    toElectronCookie({ name: 'a', value: 'b', domain: 'weread.qq.com.evil.com' }),
+    null,
+  );
+  assert.equal(
+    toElectronCookie({ name: '', value: 'b', domain: 'weread.qq.com' }),
+    null,
+  );
+});
+
+test('normalizeWereadCookies filters and dedupes domain/path/name', () => {
+  const normalized = normalizeWereadCookies([
+    { name: 'a', value: '1', domain: '.weread.qq.com', path: '/' },
+    { name: 'a', value: '2', domain: '.weread.qq.com', path: '/' },
+    { name: 'b', value: '3', domain: 'weread.qq.com', path: '/web' },
+    { name: 'c', value: '4', domain: 'other.example', path: '/' },
+    null,
+  ]);
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized.find(c => c.name === 'a').value, '2');
+  assert.equal(normalized.find(c => c.name === 'a').domain, '.weread.qq.com');
+  assert.equal(normalized.find(c => c.name === 'b').domain, undefined);
+  assert.deepEqual(normalizeWereadCookies('nope'), []);
 });

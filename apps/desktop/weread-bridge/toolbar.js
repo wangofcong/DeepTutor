@@ -13,7 +13,7 @@
       clipboard: 'Read from Clipboard',
       send: 'Quote Selection',
       logout: 'Log out of WeRead',
-      nothingCaptured: 'Select a passage in the reader and copy it (Ctrl+C), then click “Quote Selection”.',
+      nothingCaptured: 'Select a passage in the reader, then click “Quote Selection”.',
       captured: 'Passage captured. Click “Quote Selection” to send it to DeepTutor.',
       clipboardEmpty: 'The clipboard is empty. Copy a passage first (Ctrl+C).',
       sent: 'Quoted into DeepTutor.',
@@ -26,6 +26,8 @@
       pageGone: 'The reader page stopped unexpectedly. Refresh to continue.',
       copiedClipboard: 'Read from clipboard. Click “Quote Selection” to send it.',
       close: 'Close reader',
+      fullscreen: 'Fullscreen learning',
+      exitFullscreen: 'Exit fullscreen learning',
     },
     zh: {
       book: '微信读书',
@@ -36,7 +38,7 @@
       clipboard: '从剪贴板读取',
       send: '引用选中文本',
       logout: '退出登录',
-      nothingCaptured: '请先在阅读器中选中正文并按 Ctrl+C 复制，再点击「引用选中文本」。',
+      nothingCaptured: '请先在阅读器中选中正文，再点击「引用选中文本」。',
       captured: '已捕获选中文本，点击「引用选中文本」发送到 DeepTutor。',
       clipboardEmpty: '剪贴板为空，请先复制一段正文（Ctrl+C）。',
       sent: '已引用到 DeepTutor。',
@@ -49,12 +51,15 @@
       pageGone: '阅读器页面意外退出，请刷新继续。',
       copiedClipboard: '已从剪贴板读取，点击「引用选中文本」发送。',
       close: '关闭阅读器',
+      fullscreen: '全屏学习',
+      exitFullscreen: '退出全屏学习',
     },
   };
 
   let language = 'en';
   let state = { pending: null, current: {}, canGoBack: false, canGoForward: false };
   let toastTimer = null;
+  let sending = false;
 
   const $ = id => document.getElementById(id);
   const els = {
@@ -67,6 +72,7 @@
     clipboard: $('clipboard'),
     send: $('send'),
     logout: $('logout'),
+    fullscreen: $('fullscreen'),
     close: $('close'),
     toast: $('toast'),
   };
@@ -88,8 +94,13 @@
     els.chapter.textContent = current?.chapterTitle || '';
     els.back.disabled = !canGoBack;
     els.forward.disabled = !canGoForward;
-    els.send.disabled = !pending;
+    els.send.disabled = sending;
     els.close.hidden = !state.embedded;
+    const canFullscreen = Boolean(state.embedded && typeof window.wereadBridge.toggleFullscreen === 'function');
+    els.fullscreen.hidden = !canFullscreen;
+    els.fullscreen.setAttribute('aria-pressed', state.fullscreen ? 'true' : 'false');
+    els.fullscreen.title = t(state.fullscreen ? 'exitFullscreen' : 'fullscreen');
+    els.fullscreen.setAttribute('aria-label', els.fullscreen.title);
     if (pending?.chapterTitle) els.chapter.textContent = pending.chapterTitle;
     if (languageChanged) translateStatic();
   }
@@ -103,16 +114,29 @@
   }
 
   async function sendSelection() {
-    const result = await window.wereadBridge.send();
-    if (result?.ok) {
-      showToast(t('sent'));
-    } else {
-      const code = result?.code || 'sendFailed';
-      const message = code === 'http_error' || code === 'network_error'
-        ? `${t('sendFailed')}${result?.message ? ` (${result.message})` : ''}`
-        : t(code) || t('sendFailed');
-      showToast(message, true);
+    if (sending) return;
+    sending = true;
+    els.send.disabled = true;
+    try {
+      const result = await window.wereadBridge.send();
+      if (result?.ok) {
+        showToast(t('sent'));
+      } else {
+        const code = result?.code || 'sendFailed';
+        const message = code === 'http_error' || code === 'network_error'
+          ? `${t('sendFailed')}${result?.message ? ` (${result.message})` : ''}`
+          : t(code) || t('sendFailed');
+        showToast(message, true);
+      }
+    } finally {
+      sending = false;
+      els.send.disabled = false;
     }
+  }
+
+  async function toggleFullscreen() {
+    if (typeof window.wereadBridge.toggleFullscreen !== 'function') return;
+    await window.wereadBridge.toggleFullscreen();
   }
 
   async function readClipboard() {
@@ -143,6 +167,7 @@
   els.clipboard.addEventListener('click', () => void readClipboard());
   els.logout.addEventListener('click', () => void logout());
   els.close.addEventListener('click', () => void window.wereadBridge.close?.());
+  els.fullscreen.addEventListener('click', () => void toggleFullscreen());
 
   // Keep the send label translated after a language change.
   function translateStatic() {
@@ -156,6 +181,8 @@
     setTitle(els.clipboard, 'clipboard');
     setTitle(els.logout, 'logout');
     setTitle(els.close, 'close');
+    els.fullscreen.title = t(state.fullscreen ? 'exitFullscreen' : 'fullscreen');
+    els.fullscreen.setAttribute('aria-label', els.fullscreen.title);
   }
 
   window.wereadBridge.onState(applyState);

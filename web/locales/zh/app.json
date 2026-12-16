@@ -6917,7 +6917,7 @@
   "Read in WeRead": "在微信读书中阅读",
   "Desktop WeRead reader": "桌面微信读书阅读器",
   "Read WeRead inside the desktop app and quote selected passages without switching windows.": "在桌面应用内阅读微信读书，选中文字后直接引用到 DeepTutor，无需切换窗口。",
-  "Uses a built-in browser limited to weread.qq.com; sign in to WeRead there separately.": "使用仅限 weread.qq.com 的内置浏览器，需要在该浏览器内单独登录微信读书。",
+  "Uses a built-in browser limited to weread.qq.com; sign in to WeRead there separately.": "使用仅限 weread.qq.com 的内置浏览器，并共享已登录的微信读书账号。",
   "Enable desktop reader": "启用桌面阅读器",
   "Disable desktop reader": "停用桌面阅读器",
   "Reader enabled": "阅读器已启用",

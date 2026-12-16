@@ -516,6 +516,7 @@ function ensureWereadPanel() {
     language: ui.language,
     theme: ui.theme,
     headerHeight: HEADER_HEIGHT,
+    runtimeHome,
     getMainContents: () => (view && !view.webContents.isDestroyed() ? view.webContents : null),
   });
   return wereadPanel;
@@ -1208,6 +1209,11 @@ else {
   ipcMain.handle('desktop-weread:close', (event) => {
     trustedContentView(event);
     wereadPanel?.hide();
+    return { ok: true };
+  });
+  ipcMain.handle('desktop-weread:set-fullscreen', (event, active) => {
+    trustedContentView(event);
+    wereadPanel?.setFullscreenActive(active === true);
     return { ok: true };
   });
   ipcMain.handle('desktop-weread:status', (event) => {

@@ -48,19 +48,67 @@ function reportContext() {
   ipcRenderer.send('weread-bridge:context', { url, chapterTitle });
 }
 
-// Primary capture path: the page's `copy` event, read synchronously.
-document.addEventListener('copy', event => {
+// Primary capture path: the page's `copy` event, read synchronously. Listen on
+// `window` after the page is ready so WeRead's own handler has already filled
+// `clipboardData` before this isolated-world listener reads it.
+let lastCaptured = { quote: '', at: 0 };
+
+function readSelectedText() {
   try {
-    const quote = String(event.clipboardData && event.clipboardData.getData('text/plain') || '').trim();
-    if (!quote) return;
-    ipcRenderer.send('weread-bridge:capture', {
-      quote,
-      url: location.href,
-      chapterTitle: readChapterTitle(),
-    });
+    const selected = String(window.getSelection && window.getSelection().toString() || '').trim();
+    if (selected) return selected;
+  } catch { /* selection API unavailable */ }
+  return '';
+}
+
+function emitCapture(quote, source) {
+  const text = String(quote ?? '').trim();
+  if (!text) return false;
+  const now = Date.now();
+  if (text === lastCaptured.quote && now - lastCaptured.at < 800) return true;
+  lastCaptured = { quote: text, at: now };
+  ipcRenderer.send('weread-bridge:capture', {
+    quote: text,
+    url: location.href,
+    chapterTitle: readChapterTitle(),
+    source,
+  });
+  return true;
+}
+
+function handleCopy(event) {
+  try {
+    const fromEvent = String(event.clipboardData && event.clipboardData.getData('text/plain') || '').trim();
+    const quote = fromEvent || readSelectedText();
+    emitCapture(quote, fromEvent ? 'copy' : 'selection');
   } catch { /* copy interception is best-effort */ }
+}
+
+function installCopyCapture() {
+  if (window.__deepTutorWereadCopyCapture) return;
+  window.__deepTutorWereadCopyCapture = true;
+  // Bubble phase on document and window: same-node listeners run in
+  // registration order, and window runs after document. The dedupe in
+  // emitCapture keeps a single copy from reporting twice.
+  document.addEventListener('copy', handleCopy);
+  window.addEventListener('copy', handleCopy);
+}
+
+ipcRenderer.on('weread-bridge:copy-request', () => {
+  try {
+    const selected = readSelectedText();
+    if (selected) emitCapture(selected, 'selection');
+  } catch { /* ignore */ }
+  try {
+    document.execCommand('copy');
+  } catch { /* execCommand unavailable */ }
 });
 
-window.addEventListener('DOMContentLoaded', reportContext);
+window.addEventListener('DOMContentLoaded', () => {
+  installCopyCapture();
+  reportContext();
+});
+if (document.readyState !== 'loading') installCopyCapture();
+window.addEventListener('load', installCopyCapture);
 window.addEventListener('pageshow', () => setTimeout(reportContext, 0));
 setInterval(reportContext, 2500);

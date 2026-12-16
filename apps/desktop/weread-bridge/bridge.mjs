@@ -51,6 +51,8 @@ export class WereadBridge {
     this.bookTitle = '';
     this.lastApiBookId = '';
     this.wasBound = false;
+    this._captureWaiter = null;
+    this._autoCopying = false;
     this.accountTimer = null;
     this.titleTimer = null;
     this.disposed = false;
@@ -164,8 +166,8 @@ export class WereadBridge {
       const menu = Menu.buildFromTemplate([
         {
           label: this.language.startsWith('zh') ? '发送到 DeepTutor' : 'Send to DeepTutor',
-          enabled: Boolean(this.lastCapture),
-          click: () => this._sendFromMain(),
+          enabled: true,
+          click: () => void this._sendFromMain(),
         },
         { type: 'separator' },
         { role: 'copy' },
@@ -251,15 +253,7 @@ export class WereadBridge {
     };
 
     addOn('weread-bridge:capture', weread, capture => {
-      const quote = String(capture?.quote ?? '').trim();
-      if (!quote) return;
-      this.lastCapture = {
-        quote,
-        url: isWereadUrl(capture?.url) ? capture.url : this.lastContext.url,
-        chapterTitle: String(capture?.chapterTitle ?? '').trim() || this.lastContext.chapterTitle,
-        apiBookId: this.lastApiBookId,
-      };
-      this._pushState({ toast: 'captured' });
+      this._recordCapture(capture, { notify: !this._autoCopying });
     });
     addOn('weread-bridge:context', weread, ctx => {
       this._setContext({
@@ -308,6 +302,7 @@ export class WereadBridge {
         url: isWereadUrl(url) ? url : this.lastContext.url,
         chapterTitle: this.lastContext.chapterTitle,
         apiBookId: this.lastApiBookId,
+        source: 'clipboard',
       };
       this._pushState();
       return { ok: true, quote };
@@ -322,7 +317,96 @@ export class WereadBridge {
 
   // -- capture / send ------------------------------------------------------
 
+  _recordCapture(capture, { notify = true } = {}) {
+    const quote = String(capture?.quote ?? '').trim();
+    if (!quote) return null;
+    const recorded = {
+      quote,
+      url: isWereadUrl(capture?.url) ? capture.url : this.lastContext.url,
+      chapterTitle: String(capture?.chapterTitle ?? '').trim() || this.lastContext.chapterTitle,
+      apiBookId: this.lastApiBookId,
+      source: capture?.source === 'clipboard' ? 'clipboard' : 'copy',
+    };
+    this.lastCapture = recorded;
+    if (notify) this._pushState({ toast: 'captured' });
+    else this._pushState();
+    this._resolveCaptureWaiter(recorded);
+    return recorded;
+  }
+
+  _waitForCapture(timeoutMs = 450) {
+    if (this._captureWaiter) {
+      clearTimeout(this._captureWaiter.timer);
+      this._captureWaiter.resolve(null);
+      this._captureWaiter = null;
+    }
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        if (this._captureWaiter?.timer === timer) {
+          this._captureWaiter = null;
+          resolve(null);
+        }
+      }, timeoutMs);
+      this._captureWaiter = { resolve, timer };
+    });
+  }
+
+  _resolveCaptureWaiter(capture) {
+    const waiter = this._captureWaiter;
+    if (!waiter) return;
+    this._captureWaiter = null;
+    clearTimeout(waiter.timer);
+    waiter.resolve(capture);
+  }
+
+  async _copyCurrentSelection() {
+    const content = this.view?.webContents;
+    if (!content || content.isDestroyed()) return null;
+    const previousClipboard = clipboard.readText();
+    const wait = this._waitForCapture(450);
+    this._autoCopying = true;
+    let fallbackTimer = null;
+    try {
+      try {
+        content.copy();
+      } catch { /* editing command unavailable */ }
+      fallbackTimer = setTimeout(() => {
+        try {
+          if (this.view && !this.view.webContents.isDestroyed()) {
+            this.view.webContents.send('weread-bridge:copy-request');
+          }
+        } catch { /* view went away */ }
+      }, 80);
+      let captured = await wait;
+      clearTimeout(fallbackTimer);
+      if (!captured) {
+        await new Promise(resolve => setTimeout(resolve, 80));
+        if (!this.disposed && this.view && !this.view.webContents.isDestroyed()) {
+          const after = clipboard.readText().trim();
+          if (after && after !== previousClipboard.trim()) {
+            const url = this.view.webContents.getURL();
+            captured = this._recordCapture(
+              {
+                quote: after,
+                url,
+                chapterTitle: this.lastContext.chapterTitle,
+              },
+              { notify: false },
+            );
+          }
+        }
+      }
+      return captured;
+    } finally {
+      clearTimeout(fallbackTimer);
+      this._autoCopying = false;
+    }
+  }
+
   async _sendFromMain() {
+    if (!this.lastCapture || this.lastCapture.source !== 'clipboard') {
+      await this._copyCurrentSelection();
+    }
     const capture = this.lastCapture;
     if (!capture) return { ok: false, code: 'nothing_captured' };
     const payload = buildSelectionPayload(capture);
@@ -491,6 +575,11 @@ export class WereadBridge {
     this.titleTimer = null;
     this._debuggerCleanup?.();
     this._debuggerCleanup = null;
+    if (this._captureWaiter) {
+      clearTimeout(this._captureWaiter.timer);
+      this._captureWaiter.resolve(null);
+      this._captureWaiter = null;
+    }
     for (const [channel, kind, wrapped] of this._ipcEntries) {
       try {
         if (kind === 'handle') ipcMain.removeHandler(channel);

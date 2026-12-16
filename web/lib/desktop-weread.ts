@@ -20,6 +20,18 @@ export interface DesktopWereadState {
   bookId?: string | null;
   bookTitle?: string;
   chapterTitle?: string;
+  fullscreen?: boolean;
+}
+
+export interface DesktopWereadCommand {
+  type: "toggle-fullscreen";
+}
+
+export interface DesktopWereadQuoted {
+  selectionId?: string;
+  quote: string;
+  bookId?: string;
+  chapterTitle?: string;
 }
 
 export interface DesktopWereadOpenResult {
@@ -37,8 +49,13 @@ export interface DesktopWereadBridge {
   setBounds(bounds: DesktopWereadBounds): void;
   close(): Promise<{ ok: boolean }>;
   status(): Promise<DesktopWereadState>;
+  setFullscreen?(active: boolean): Promise<{ ok: boolean }>;
   onState(callback: (state: DesktopWereadState) => void): void;
   offState(): void;
+  onCommand?(callback: (command: DesktopWereadCommand) => void): void;
+  offCommand?(): void;
+  onQuoted?(callback: (selection: DesktopWereadQuoted) => void): void;
+  offQuoted?(): void;
 }
 
 declare global {

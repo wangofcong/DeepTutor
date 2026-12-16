@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -128,7 +128,7 @@ describe('reading fullscreen learning', () => {
     })
   })
 
-  it('fills the shell, isolates surrounding UI, closes panels, and restores them', async () => {
+  it('fills the shell, isolates surrounding UI, keeps the AI companion, and restores panels', async () => {
     const user = userEvent.setup()
     const shell = document.createElement('div')
     const sidebar = document.createElement('aside')
@@ -154,7 +154,9 @@ describe('reading fullscreen learning', () => {
     await user.click(screen.getByRole('button', { name: 'Fullscreen learning' }))
     expect(root).toHaveAttribute('data-learning', 'true')
     expect(screen.getByTestId('reading-navigator')).toHaveAttribute('data-open', 'true')
-    expect(screen.queryByTestId('reading-companion')).not.toBeInTheDocument()
+    // Fullscreen learning reserves the right-hand AI companion instead of
+    // covering or unmounting it.
+    expect(screen.getByTestId('reading-companion')).toBeInTheDocument()
     await waitFor(() => expect(sidebar.inert).toBe(true))
 
     await user.click(screen.getByRole('button', { name: 'Exit learning mode' }))
@@ -164,6 +166,45 @@ describe('reading fullscreen learning', () => {
     expect(sidebar.inert).not.toBe(true)
     expect(sidebar.hasAttribute('inert')).toBe(false)
     expect(sessionStorage.getItem(LEARNING_KEY)).toBeNull()
+  })
+
+  it('toggles learning mode from the embedded reader and syncs its fullscreen state', async () => {
+    let commandListener: ((command: { type: string }) => void) | null = null
+    const setFullscreen = vi.fn().mockResolvedValue({ ok: true })
+    Object.defineProperty(window, 'desktopWeread', {
+      configurable: true,
+      value: {
+        available: true,
+        open: vi.fn().mockResolvedValue({ ok: true }),
+        setBounds: vi.fn(),
+        close: vi.fn().mockResolvedValue({ ok: true }),
+        status: vi.fn().mockResolvedValue({ open: false }),
+        setFullscreen,
+        onState: vi.fn(),
+        offState: vi.fn(),
+        onCommand: (callback: (command: { type: string }) => void) => {
+          commandListener = callback
+        },
+        offCommand: vi.fn(),
+        onQuoted: vi.fn(),
+        offQuoted: vi.fn(),
+      },
+    })
+    try {
+      render(<ReadingWorkspacePage />)
+      await waitFor(() => expect(setFullscreen).toHaveBeenCalledWith(false))
+
+      act(() => commandListener?.({ type: 'toggle-fullscreen' }))
+      await waitFor(() => expect(readingRoot()).toHaveAttribute('data-learning', 'true'))
+      await waitFor(() => expect(setFullscreen).toHaveBeenCalledWith(true))
+      expect(screen.getByTestId('reading-companion')).toBeInTheDocument()
+
+      act(() => commandListener?.({ type: 'toggle-fullscreen' }))
+      await waitFor(() => expect(readingRoot()).not.toHaveAttribute('data-learning'))
+      await waitFor(() => expect(setFullscreen).toHaveBeenCalledWith(false))
+    } finally {
+      delete window.desktopWeread
+    }
   })
 
   it('does not steal Escape while a dialog is visible', async () => {
@@ -188,10 +229,8 @@ describe('reading fullscreen learning', () => {
 
     await user.click(screen.getByRole('button', { name: 'Collapse contents' }))
     expect(screen.getByTestId('reading-navigator')).toHaveAttribute('data-open', 'false')
-    expect(screen.getByRole('button', { name: 'Open the companion' })).toHaveAttribute(
-      'aria-expanded',
-      'false'
-    )
+    expect(screen.getByTestId('reading-companion')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open the companion' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Expand contents' }))
     expect(screen.getByTestId('reading-navigator')).toHaveAttribute('data-open', 'true')
@@ -216,7 +255,7 @@ describe('reading fullscreen learning', () => {
     render(<ReadingWorkspacePage />)
     await waitFor(() => expect(readingRoot()).toHaveAttribute('data-learning', 'true'))
     expect(screen.getByTestId('reading-navigator')).toHaveAttribute('data-open', 'true')
-    expect(screen.queryByTestId('reading-companion')).not.toBeInTheDocument()
+    expect(screen.getByTestId('reading-companion')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Exit learning mode' }))
     expect(readingRoot()).not.toHaveAttribute('data-learning')

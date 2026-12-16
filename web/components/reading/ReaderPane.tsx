@@ -349,9 +349,31 @@ export function ReaderPane({
     return () => {
       active = false;
       bridge.offState();
+      bridge.offQuoted?.();
       void bridge.close().catch(() => {});
     };
   }, []);
+
+  // A passage quoted from the embedded reader's toolbar lands in the reading
+  // companion exactly like a selection made in the page.
+  useEffect(() => {
+    const bridge = getDesktopWeread();
+    if (!bridge?.onQuoted) return;
+    bridge.onQuoted((quoted) => {
+      const quote = String(quoted?.quote ?? "").trim();
+      if (!quote) return;
+      window.dispatchEvent(
+        new CustomEvent(READER_ASK_EVENT, {
+          detail: {
+            quote,
+            locator: currentLocator,
+            unit: material?.unit,
+          },
+        }),
+      );
+    });
+    return () => bridge.offQuoted?.();
+  }, [currentLocator, material?.unit]);
 
   const closeEmbeddedWeread = useCallback(() => {
     setEmbeddedWereadOpen(false);
@@ -369,22 +391,46 @@ export function ReaderPane({
       const bounds = elementBounds(element);
       if (bounds) bridge.setBounds(bounds);
     };
-    sync();
     let frame = 0;
+    let settleFrame = 0;
     const schedule = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(sync);
+      frame = requestAnimationFrame(() => {
+        sync();
+        // Layout transitions (fullscreen learning, panel toggles, companion
+        // resizing) can settle a frame later; re-measure after paint so the
+        // native reader never covers the AI companion column.
+        cancelAnimationFrame(settleFrame);
+        settleFrame = requestAnimationFrame(sync);
+      });
     };
+    sync();
     const observer =
       typeof ResizeObserver === "undefined"
         ? null
         : new ResizeObserver(schedule);
     observer?.observe(element);
+    const desk = element.closest<HTMLElement>("[data-reading-workspace]");
+    const mutations =
+      typeof MutationObserver === "undefined" || !desk
+        ? null
+        : new MutationObserver(schedule);
+    if (mutations && desk) {
+      mutations.observe(desk, {
+        attributes: true,
+        attributeFilter: ["data-learning", "class", "style"],
+        subtree: true,
+      });
+    }
     window.addEventListener("resize", schedule);
+    window.addEventListener("dt:reading-layout", schedule);
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(settleFrame);
       observer?.disconnect();
+      mutations?.disconnect();
       window.removeEventListener("resize", schedule);
+      window.removeEventListener("dt:reading-layout", schedule);
     };
   }, [embeddedWereadOpen]);
 
@@ -427,6 +473,8 @@ export function ReaderPane({
         return;
       }
       embeddedWereadUrlRef.current = material.source_url;
+      const desk = readerBodyRef.current?.closest<HTMLElement>("[data-reading-workspace]");
+      bridge.setFullscreen?.(desk?.getAttribute("data-learning") === "true");
       setEmbeddedWereadOpen(true);
     } catch {
       setError(t("Could not open the embedded WeRead reader."));

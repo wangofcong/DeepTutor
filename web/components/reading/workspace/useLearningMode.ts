@@ -48,8 +48,10 @@ export function useReadingLearningMode(workspaceId: string) {
   const [learningSnapshot, setLearningSnapshot] = useState<ReadingPanelState | null>(() =>
     restoreReadingLearning(browserStorage.readRaw('session', READING_LEARNING_KEY), workspaceId)
   )
+  // Learning mode reserves the right-hand AI companion column too: the reader
+  // fills the remaining space beside it rather than covering it.
   const [companionOpen, setCompanionOpen] = useState(() =>
-    learning ? false : (learningSnapshot?.companionOpen ?? true)
+    learning ? true : (learningSnapshot?.companionOpen ?? true)
   )
   // The outline starts closed: a learner opens a collection to read, and the
   // page is the thing to show. Learning mode still opens it on entry.
@@ -70,7 +72,7 @@ export function useReadingLearningMode(workspaceId: string) {
       JSON.stringify({ panels: snapshot, workspaceId })
     )
     setLearning(true)
-    setCompanionOpen(false)
+    setCompanionOpen(true)
     setNavigatorOpen(true)
   }, [companionOpen, navigatorOpen, workspaceId])
 

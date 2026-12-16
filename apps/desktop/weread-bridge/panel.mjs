@@ -8,6 +8,7 @@
 // and returns focus to the main DeepTutor content view.
 
 import { WebContentsView, Menu, clipboard, ipcMain, session, shell } from 'electron';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -20,11 +21,14 @@ import {
   parseApiBookId,
 } from './bridge-core.mjs';
 import {
+  WEREAD_ACCOUNT_ID,
   computePanelBounds,
   fullPanelBounds,
   splitPanelBounds,
   normalizeProxyConfig,
+  normalizeWereadCookies,
   readerUrlFor,
+  wereadCookiePath,
 } from './panel-core.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -54,6 +58,8 @@ export class WereadPanel {
     language = 'en',
     theme = 'light',
     headerHeight = 0,
+    runtimeHome = '',
+    accountId = WEREAD_ACCOUNT_ID,
     getMainContents = () => null,
   }) {
     this.hostWindow = hostWindow;
@@ -61,6 +67,8 @@ export class WereadPanel {
     this.language = language;
     this.theme = theme;
     this.headerHeight = Number.isFinite(headerHeight) ? headerHeight : 0;
+    this.runtimeHome = typeof runtimeHome === 'string' ? runtimeHome : '';
+    this.accountId = typeof accountId === 'string' && accountId ? accountId : WEREAD_ACCOUNT_ID;
     this.getMainContents = getMainContents;
 
     this.toolbarView = null;
@@ -77,6 +85,11 @@ export class WereadPanel {
     this.bookTitle = '';
     this.lastApiBookId = '';
     this.wasBound = false;
+    this._cookieSignature = '';
+    this._cookieSyncPromise = null;
+    this._captureWaiter = null;
+    this._autoCopying = false;
+    this.fullscreenActive = false;
     this.accountTimer = null;
     this.titleTimer = null;
     this.disposed = false;
@@ -122,13 +135,19 @@ export class WereadPanel {
     await this._applyProxy();
     if (this.disposed || !this.view || !this.toolbarView) return { ok: false, error: 'unavailable' };
     if (this.desktopBridgeEnabled === false) return { ok: false, error: 'desktop_bridge_disabled' };
+    const cookiesChanged = await this._syncBackendCookies();
+    if (this.disposed || !this.view || !this.toolbarView) return { ok: false, error: 'unavailable' };
 
     const target = readerUrlFor(url, bookId);
     const content = this.view.webContents;
     const requestedPage = Boolean(isWereadUrl(url) || String(bookId ?? '').trim());
     const current = content.getURL();
-    if (!isWereadUrl(current) || (requestedPage && current !== target)) {
-      void content.loadURL(target).catch(() => {});
+    let loadTarget = null;
+    if (!isWereadUrl(current)) loadTarget = target;
+    else if (requestedPage && current !== target) loadTarget = target;
+    else if (cookiesChanged) loadTarget = current;
+    if (loadTarget) {
+      void content.loadURL(loadTarget).catch(() => {});
     }
 
     this._raiseViews();
@@ -298,13 +317,19 @@ export class WereadPanel {
     content.on('did-navigate', pushNav);
     content.on('did-navigate-in-page', pushNav);
     content.on('render-process-gone', () => this._pushState({ toast: 'page_gone' }));
+    content.on('before-input-event', (event, input) => {
+      if (input?.type === 'keyDown' && input.key === 'Escape' && this.fullscreenActive) {
+        event.preventDefault();
+        this._requestToggleFullscreen();
+      }
+    });
     this._attachReadInfoObserver(content);
     content.on('context-menu', (_event, params) => {
       if (!this.hostWindow || this.hostWindow.isDestroyed()) return;
       const menu = Menu.buildFromTemplate([
         {
           label: this.language.startsWith('zh') ? '发送到 DeepTutor' : 'Send to DeepTutor',
-          enabled: Boolean(this.lastCapture),
+          enabled: true,
           click: () => void this._sendFromMain(),
         },
         { type: 'separator' },
@@ -389,15 +414,7 @@ export class WereadPanel {
     };
 
     addOn('weread-panel:capture', weread, capture => {
-      const quote = String(capture?.quote ?? '').trim();
-      if (!quote) return;
-      this.lastCapture = {
-        quote,
-        url: isWereadUrl(capture?.url) ? capture.url : this.lastContext.url,
-        chapterTitle: String(capture?.chapterTitle ?? '').trim() || this.lastContext.chapterTitle,
-        apiBookId: this.lastApiBookId,
-      };
-      this._pushState({ toast: 'captured' });
+      this._recordCapture(capture, { notify: !this._autoCopying });
     });
     addOn('weread-panel:context', weread, ctx => {
       this._setContext({
@@ -446,11 +463,12 @@ export class WereadPanel {
         url: isWereadUrl(url) ? url : this.lastContext.url,
         chapterTitle: this.lastContext.chapterTitle,
         apiBookId: this.lastApiBookId,
+        source: 'clipboard',
       };
       this._pushState();
       return { ok: true, quote };
     });
-    addHandle('weread-panel:logout', toolbar, () => this._clearProfile());
+    addHandle('weread-panel:logout', toolbar, () => this._clearProfile({ notifyBackend: true }));
     addHandle('weread-panel:close', toolbar, () => {
       this.hide();
       return { ok: true };
@@ -460,11 +478,110 @@ export class WereadPanel {
       if (/^https?:/.test(url) && !isWereadUrl(url)) void shell.openExternal(url);
       return true;
     });
+    addHandle('weread-panel:toggle-fullscreen', toolbar, () => {
+      const requested = this._requestToggleFullscreen();
+      return { ok: requested };
+    });
   }
 
   // -- capture / send ------------------------------------------------------
 
+  _recordCapture(capture, { notify = true } = {}) {
+    const quote = String(capture?.quote ?? '').trim();
+    if (!quote) return null;
+    const recorded = {
+      quote,
+      url: isWereadUrl(capture?.url) ? capture.url : this.lastContext.url,
+      chapterTitle: String(capture?.chapterTitle ?? '').trim() || this.lastContext.chapterTitle,
+      apiBookId: this.lastApiBookId,
+      source: capture?.source === 'clipboard' ? 'clipboard' : 'copy',
+    };
+    this.lastCapture = recorded;
+    if (notify) this._pushState({ toast: 'captured' });
+    else this._pushState();
+    this._resolveCaptureWaiter(recorded);
+    return recorded;
+  }
+
+  _waitForCapture(timeoutMs = 450) {
+    if (this._captureWaiter) {
+      clearTimeout(this._captureWaiter.timer);
+      this._captureWaiter.resolve(null);
+      this._captureWaiter = null;
+    }
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        if (this._captureWaiter?.timer === timer) {
+          this._captureWaiter = null;
+          resolve(null);
+        }
+      }, timeoutMs);
+      this._captureWaiter = { resolve, timer };
+    });
+  }
+
+  _resolveCaptureWaiter(capture) {
+    const waiter = this._captureWaiter;
+    if (!waiter) return;
+    this._captureWaiter = null;
+    clearTimeout(waiter.timer);
+    waiter.resolve(capture);
+  }
+
+  // Ask the reader page to run its own copy handler for the current selection.
+  // WeRead's reader renders to canvas and only exposes the selected passage
+  // through the page's `copy` event, so clicking "Quote Selection" triggers
+  // that same path instead of requiring a manual Ctrl+C. A preload fallback
+  // runs `execCommand('copy')`, and the clipboard diff covers the case where
+  // the page wrote the selection but the event listener did not observe it.
+  async _copyCurrentSelection() {
+    const content = this.view?.webContents;
+    if (!content || content.isDestroyed()) return null;
+    const previousClipboard = clipboard.readText();
+    const wait = this._waitForCapture(450);
+    this._autoCopying = true;
+    let fallbackTimer = null;
+    try {
+      try {
+        content.copy();
+      } catch { /* editing command unavailable */ }
+      fallbackTimer = setTimeout(() => {
+        try {
+          if (this.view && !this.view.webContents.isDestroyed()) {
+            this.view.webContents.send('weread-panel:copy-request');
+          }
+        } catch { /* view went away */ }
+      }, 80);
+      let captured = await wait;
+      clearTimeout(fallbackTimer);
+      if (!captured) {
+        await new Promise(resolve => setTimeout(resolve, 80));
+        if (!this.disposed && this.view && !this.view.webContents.isDestroyed()) {
+          const after = clipboard.readText().trim();
+          if (after && after !== previousClipboard.trim()) {
+            const url = this.view.webContents.getURL();
+            captured = this._recordCapture(
+              {
+                quote: after,
+                url,
+                chapterTitle: this.lastContext.chapterTitle,
+              },
+              { notify: false },
+            );
+          }
+        }
+      }
+      return captured;
+    } finally {
+      clearTimeout(fallbackTimer);
+      this._autoCopying = false;
+    }
+  }
+
   async _sendFromMain() {
+    if (!this.lastCapture || this.lastCapture.source !== 'clipboard') {
+      await this._copyCurrentSelection();
+    }
     const capture = this.lastCapture;
     if (!capture) return { ok: false, code: 'nothing_captured' };
     const payload = buildSelectionPayload(capture);
@@ -493,19 +610,38 @@ export class WereadPanel {
       const sent = { quote: payload.quote };
       this.lastCapture = null;
       this._pushState({ sent });
+      this._notifyMainEvent('desktop-weread:quoted', {
+        selectionId: String(result?.selection_id ?? ''),
+        quote: payload.quote,
+        bookId: payload.book_id,
+        chapterTitle: payload.chapter_title,
+      });
       return { ok: true, result, sent };
     } catch (error) {
       return { ok: false, code: 'network_error', message: String(error?.message ?? error) };
     }
   }
 
-  async _clearProfile() {
+  async _clearProfile({ notifyBackend = false } = {}) {
+    if (notifyBackend && this.backendURL) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), BACKEND_TIMEOUT_MS);
+        await fetch(`${this.backendURL}/api/weread/logout`, {
+          method: 'POST',
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+      } catch { /* clearing the local reader session still proceeds */ }
+    }
     try {
       await session.fromPartition(WEREAD_PARTITION).clearStorageData({
         storages: ['cookies', 'localstorage', 'cache'],
       });
     } catch { /* partition may already be gone */ }
     this.wasBound = false;
+    this._cookieSignature = '';
+    this.lastCapture = null;
     const content = this.view?.webContents;
     if (content && !content.isDestroyed()) void content.loadURL(WEREAD_ORIGIN).catch(() => {});
     this._pushState({ toast: 'profile_cleared' });
@@ -579,6 +715,7 @@ export class WereadPanel {
       theme: this.theme,
       accountBound: this.wasBound,
       embedded: true,
+      fullscreen: Boolean(this.fullscreenActive),
       ...extra,
     };
   }
@@ -604,6 +741,32 @@ export class WereadPanel {
         ...extra,
       });
     } catch { /* main content went away */ }
+  }
+
+  _notifyMainEvent(channel, payload) {
+    const main = this._getMain();
+    if (!main) return;
+    try {
+      main.send(channel, payload);
+    } catch { /* main content went away */ }
+  }
+
+  setFullscreenActive(active) {
+    const next = active === true;
+    if (next === this.fullscreenActive) return;
+    this.fullscreenActive = next;
+    this._pushState();
+  }
+
+  _requestToggleFullscreen() {
+    const main = this._getMain();
+    if (!main) return false;
+    try {
+      main.send('desktop-weread:command', { type: 'toggle-fullscreen' });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // -- proxy ---------------------------------------------------------------
@@ -663,11 +826,65 @@ export class WereadPanel {
       // Explicit logout (or account deletion): clear the reader profile once.
       if (this.wasBound) await this._clearProfile();
     } else if (state === 'ok' || state === 'expired' || state === 'degraded') {
+      const changed = await this._syncBackendCookies();
+      if (changed && this.view && !this.view.webContents.isDestroyed()) {
+        const current = this.view.webContents.getURL();
+        if (isWereadUrl(current)) {
+          void this.view.webContents.loadURL(current).catch(() => {});
+        }
+      }
       if (!this.wasBound) {
         this.wasBound = true;
         this._pushState();
       }
     }
+  }
+
+  // -- backend cookie sync -------------------------------------------------
+
+  _backendCookiePath() {
+    return wereadCookiePath(this.runtimeHome, this.accountId);
+  }
+
+  _syncBackendCookies() {
+    if (this._cookieSyncPromise) return this._cookieSyncPromise;
+    this._cookieSyncPromise = this._doSyncBackendCookies()
+      .catch(() => false)
+      .finally(() => { this._cookieSyncPromise = null; });
+    return this._cookieSyncPromise;
+  }
+
+  async _doSyncBackendCookies() {
+    const cookiePath = this._backendCookiePath();
+    if (!cookiePath) return false;
+    let info;
+    try {
+      info = await stat(cookiePath);
+    } catch {
+      return false;
+    }
+    if (!info.isFile() || info.size <= 0 || info.size > 2 * 1024 * 1024) return false;
+    const signature = `${info.mtimeMs}:${info.size}`;
+    if (signature === this._cookieSignature) return false;
+    let parsed;
+    try {
+      parsed = JSON.parse(await readFile(cookiePath, 'utf8'));
+    } catch {
+      return false;
+    }
+    const cookies = normalizeWereadCookies(parsed);
+    if (!cookies.length) return false;
+    try {
+      const ses = session.fromPartition(WEREAD_PARTITION);
+      await ses.clearStorageData({ storages: ['cookies'] });
+      for (const cookie of cookies) await ses.cookies.set(cookie);
+      try { await ses.cookies.flushStore(); } catch { /* best effort */ }
+    } catch {
+      return false;
+    }
+    if (this.disposed) return false;
+    this._cookieSignature = signature;
+    return true;
   }
 
   // -- teardown ------------------------------------------------------------
@@ -684,6 +901,11 @@ export class WereadPanel {
     this.titleTimer = null;
     this._debuggerCleanup?.();
     this._debuggerCleanup = null;
+    if (this._captureWaiter) {
+      clearTimeout(this._captureWaiter.timer);
+      this._captureWaiter.resolve(null);
+      this._captureWaiter = null;
+    }
     for (const [channel, kind, wrapped] of this._ipcEntries) {
       try {
         if (kind === 'handle') ipcMain.removeHandler(channel);

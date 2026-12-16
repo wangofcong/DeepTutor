@@ -2,6 +2,7 @@
 // the desktop test suite can cover layout, URL and proxy normalization with
 // plain `node --test`.
 
+import path from 'node:path';
 import { WEREAD_ORIGIN, isWereadUrl, webBookIdFromUrl } from './bridge-core.mjs';
 
 export const PANEL_TOOLBAR_HEIGHT = 48;
@@ -133,4 +134,91 @@ export function normalizeProxyConfig(value) {
   } catch {
     return { mode: 'system' };
   }
+}
+
+export const WEREAD_ACCOUNT_ID = 'local-admin';
+
+/**
+ * Path of the backend's saved Playwright cookie jar for the local desktop
+ * account. The desktop app and its bundled core share one runtime home, so the
+ * embedded reader can reuse the QR-login session without any cookie ever
+ * crossing the HTTP API. Returns null for an empty runtime home or a bogus
+ * account id.
+ */
+export function wereadCookiePath(runtimeHome, accountId = WEREAD_ACCOUNT_ID) {
+  const root = String(runtimeHome ?? '').trim();
+  const account = String(accountId ?? '').trim();
+  if (!root || !/^[A-Za-z0-9_-]+$/.test(account)) return null;
+  return path.join(
+    root,
+    'data',
+    'system',
+    'user-secrets',
+    account,
+    'weread',
+    account,
+    'cookies.json',
+  );
+}
+
+/** Only cookies for weread.qq.com (host or subdomain) may enter the partition. */
+export function isWereadCookieDomain(domain) {
+  const value = String(domain ?? '').trim().toLowerCase();
+  return value === 'weread.qq.com' || value.endsWith('.weread.qq.com');
+}
+
+function electronSameSite(value) {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (raw === 'strict') return 'strict';
+  if (raw === 'lax') return 'lax';
+  if (raw === 'none' || raw === 'no_restriction') return 'no_restriction';
+  return 'unspecified';
+}
+
+/**
+ * Convert one Playwright cookie into an Electron `cookies.set` record.
+ * Invalid or non-WeRead cookies are dropped; values are never logged.
+ */
+export function toElectronCookie(cookie) {
+  if (!cookie || typeof cookie !== 'object') return null;
+  const name = typeof cookie.name === 'string' ? cookie.name : '';
+  const value = typeof cookie.value === 'string' ? cookie.value : '';
+  const rawDomain = String(cookie.domain ?? '').trim().toLowerCase();
+  if (!name || !value || !isWereadCookieDomain(rawDomain)) return null;
+  const host = rawDomain.replace(/^\.+/, '');
+  if (!host || host.includes('..') || host.endsWith('.')) return null;
+  const pathValue =
+    typeof cookie.path === 'string' && cookie.path.startsWith('/')
+      ? cookie.path
+      : '/';
+  const sameSite = electronSameSite(cookie.sameSite);
+  const secure = cookie.secure !== false || sameSite === 'no_restriction';
+  const record = {
+    url: `${secure ? 'https' : 'http'}://${host}${pathValue}`,
+    name,
+    value,
+    path: pathValue,
+    secure,
+    httpOnly: Boolean(cookie.httpOnly),
+    sameSite,
+  };
+  // A leading dot marks a domain cookie; host-only cookies omit `domain` so
+  // Electron keeps them host-only.
+  if (rawDomain.startsWith('.')) record.domain = `.${host}`;
+  const expires = Number(cookie.expires);
+  if (Number.isFinite(expires) && expires > 0) record.expirationDate = expires;
+  return record;
+}
+
+/** Normalize a Playwright cookie list, deduping by domain/name/path. */
+export function normalizeWereadCookies(cookies) {
+  if (!Array.isArray(cookies)) return [];
+  const byKey = new Map();
+  for (const cookie of cookies) {
+    const record = toElectronCookie(cookie);
+    if (!record) continue;
+    const domain = record.domain ?? new URL(record.url).hostname;
+    byKey.set(`${domain}\n${record.path}\n${record.name}`, record);
+  }
+  return [...byKey.values()];
 }

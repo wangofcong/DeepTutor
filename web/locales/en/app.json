@@ -6917,7 +6917,7 @@
   "Read in WeRead": "Read in WeRead",
   "Desktop WeRead reader": "Desktop WeRead reader",
   "Read WeRead inside the desktop app and quote selected passages without switching windows.": "Read WeRead inside the desktop app and quote selected passages without switching windows.",
-  "Uses a built-in browser limited to weread.qq.com; sign in to WeRead there separately.": "Uses a built-in browser limited to weread.qq.com; sign in to WeRead there separately.",
+  "Uses a built-in browser limited to weread.qq.com; sign in to WeRead there separately.": "Uses a built-in browser limited to weread.qq.com and shares the signed-in WeRead account.",
   "Enable desktop reader": "Enable desktop reader",
   "Disable desktop reader": "Disable desktop reader",
   "Reader enabled": "Reader enabled",

@@ -1420,6 +1420,18 @@ a[href^="#dt-locator-"]:hover {
   height: 100dvh;
 }
 
+/* Fullscreen learning keeps the AI companion as a real right-hand column from
+   `lg` upward, so the native embedded reader can size itself beside it. */
+@media (min-width: 1024px) {
+  .reading-v2[data-reading-workspace][data-learning="true"] .dt-reading-companion {
+    position: static;
+    grid-column: -2 / -1;
+    grid-row: 1 / span 2;
+    width: auto;
+    box-shadow: none;
+  }
+}
+
 .dt-reader-scroll {
   scrollbar-width: thin;
 }

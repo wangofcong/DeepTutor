@@ -45,6 +45,7 @@ import {
   type ReaderActionPayload,
 } from "@/lib/reading-reader-action";
 import { mediaTimeFromHref } from "@/lib/reading-media-citations";
+import { getDesktopWeread } from "@/lib/desktop-weread";
 import {
   linkReadingConversation,
   retryReadingMaterial,
@@ -252,15 +253,40 @@ export function ReadingWorkspacePage() {
     setCompanionOpen: setPreferredCompanionOpen,
     setNavigatorOpen,
   } = useReadingLearningMode(workspaceId);
+  // Fullscreen learning keeps the AI companion docked beside the reader from
+  // `lg` upward, even on windows narrower than the usual `xl` docking width.
+  const companionCanDock = isDesktopWide || (learning && isDocked);
   const { gridRef, ...panels } = useReadingPanelLayout({
-    // The navigator owns a column from `lg`; the companion only from `xl`.
+    // The navigator owns a column from `lg`; the companion only from `xl`,
+    // except in fullscreen learning where it also docks from `lg`.
     enabled: isDocked,
     navigatorOpen: preferredNavigatorOpen,
     companionOpen,
-    companionDocked: isDesktopWide,
+    companionDocked: companionCanDock,
   });
   const { navigatorOpen, exitFocus } = panels;
-  const companionDocked = isDesktopWide && companionOpen;
+  const companionDocked = companionCanDock && companionOpen;
+
+  // The embedded WeRead reader's own fullscreen button drives the same
+  // learning mode, and React keeps the native reader panel's toolbar state in
+  // sync when fullscreen is toggled from here.
+  useEffect(() => {
+    const bridge = getDesktopWeread();
+    if (!bridge?.onCommand) return;
+    bridge.onCommand((command) => {
+      if (command?.type !== "toggle-fullscreen") return;
+      if (learning) closeLearning();
+      else openLearning();
+    });
+    return () => bridge.offCommand?.();
+  }, [closeLearning, learning, openLearning]);
+
+  useEffect(() => {
+    const bridge = getDesktopWeread();
+    if (!bridge?.setFullscreen) return;
+    void bridge.setFullscreen(learning).catch(() => {});
+    window.dispatchEvent(new Event("dt:reading-layout"));
+  }, [learning]);
   const setCompanionOpen = useCallback(
     (open: boolean) => {
       if (!open) exitFocus();
@@ -282,14 +308,16 @@ export function ReadingWorkspacePage() {
   useEffect(() => {
     // On narrower screens the source remains the base layer. The outline and
     // companion open as intentional sheets instead of squeezing the reader
-    // into an unusable three-column layout.
+    // into an unusable three-column layout. Learning mode reserves the
+    // companion column down to `lg`, so it must not close it there.
+    if (learning) return;
     const frame = window.requestAnimationFrame(() => {
       if (!window.matchMedia("(min-width: 1280px)").matches) {
         setCompanionOpen(false);
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [setCompanionOpen]);
+  }, [learning, setCompanionOpen]);
 
   // The two panels are independent wherever at least one of them docks:
   // opening one used to close the other at every width, so a learner could
@@ -430,7 +458,24 @@ export function ReadingWorkspacePage() {
   // single `xl:hidden`, so at `lg` it dimmed a document the docked navigator
   // was sitting beside and swallowed every click on the page.
   const scrimClass =
-    companionOpen ? "xl:hidden" : navigatorOpen ? "lg:hidden" : "";
+    learning && isDocked
+      ? ""
+      : companionOpen
+        ? "xl:hidden"
+        : navigatorOpen
+          ? "lg:hidden"
+          : "";
+  const gridClass = companionOpen
+    ? navigatorOpen
+      ? learning && isDocked
+        ? "grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(184px,230px)_minmax(360px,1fr)_5px_minmax(300px,420px)]"
+        : "grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(184px,230px)_minmax(360px,1fr)] xl:grid-cols-[minmax(184px,230px)_minmax(360px,1fr)_5px_minmax(330px,420px)]"
+      : learning && isDocked
+        ? "grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(360px,1fr)_5px_minmax(300px,420px)]"
+        : "grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(360px,1fr)_5px_minmax(330px,420px)]"
+    : navigatorOpen
+      ? "grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(184px,230px)_minmax(0,1fr)]"
+      : "grid-cols-[minmax(0,1fr)]";
   const materialReady =
     activeTab?.material.status === "ready" && !isMedia && Boolean(material);
 
@@ -453,15 +498,7 @@ export function ReadingWorkspacePage() {
           companion runs the full height beside them as a sheet of its own. */}
       <div
         ref={gridRef}
-        className={`relative grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden ${
-          companionOpen
-            ? navigatorOpen
-              ? "grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(184px,230px)_minmax(360px,1fr)] xl:grid-cols-[minmax(184px,230px)_minmax(360px,1fr)_5px_minmax(330px,420px)]"
-              : "grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(360px,1fr)_5px_minmax(330px,420px)]"
-            : navigatorOpen
-              ? "grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(184px,230px)_minmax(0,1fr)]"
-              : "grid-cols-[minmax(0,1fr)]"
-        }`}
+        className={`relative grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden ${gridClass}`}
         style={panels.gridStyle}
       >
         <div className={`min-w-0 ${companionDocked ? "[grid-column:1/-3]" : "col-span-full"}`}>
@@ -650,7 +687,7 @@ export function ReadingWorkspacePage() {
                 title={activeConversation?.title}
                 canStartOver={Boolean(activeConversation)}
                 onStartOver={newConversation}
-                focus={isDesktopWide ? { active: panels.companionFocus, toggle: panels.toggleFocus } : undefined}
+                focus={companionCanDock ? { active: panels.companionFocus, toggle: panels.toggleFocus } : undefined}
                 onClose={() => toggleCompanion(false)}
               />
             }

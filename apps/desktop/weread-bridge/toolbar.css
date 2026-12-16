@@ -167,3 +167,7 @@ button.primary:disabled {
   background: var(--danger);
   color: #ffffff;
 }
+
+#fullscreen .icon-collapse { display: none; }
+#fullscreen[aria-pressed="true"] .icon-expand { display: none; }
+#fullscreen[aria-pressed="true"] .icon-collapse { display: inline; }
