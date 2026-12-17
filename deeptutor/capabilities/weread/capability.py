@@ -129,7 +129,7 @@ class WereadCapability:
         kwargs: dict[str, Any],
         context: UnifiedContext,
     ) -> dict[str, Any]:
-        del tool_name, kwargs, context
+        _ = tool_name, context
         return kwargs
 
     def pre_loop_seed(self, context: UnifiedContext) -> str:

@@ -120,6 +120,16 @@ def test_capability():
         reset_current_user(tok)
 
 
+def test_augment_kwargs_preserves_tool_args() -> None:
+    """Tool arguments must survive the capability hook (regression: deleting
+    ``kwargs`` before returning raised UnboundLocalError on every tool call)."""
+    cap = WereadCapability()
+    ctx = UnifiedContext(metadata={})
+    args = {"query": "邓小平", "book_id": BOOK, "limit": 5}
+    out = cap.augment_kwargs("weread_search_notes", args, ctx)
+    assert out == args
+
+
 def test_config_channel_activation() -> None:
     """M2-3: a turn's ``config`` carries weread_selection_ids (the browser's
     one-click "discuss this passage" hand-off), and it seeds the quote."""
@@ -146,6 +156,7 @@ if __name__ == "__main__":
     try:
         test_capability()
         test_config_channel_activation()
+        test_augment_kwargs_preserves_tool_args()
         print("ALL WEREAD CAPABILITY TESTS PASS")
     finally:
         WereadAccountStore.__init__ = _PRISTINE_INIT
