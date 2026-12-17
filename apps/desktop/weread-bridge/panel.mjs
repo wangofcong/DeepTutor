@@ -81,6 +81,7 @@ export class WereadPanel {
     this.desktopBridgeEnabled = true;
     this._debuggerCleanup = null;
     this.lastCapture = null;
+    this.lastSelection = null;
     this.lastContext = { url: '', chapterTitle: '', bookId: null };
     this.bookTitle = '';
     this.lastApiBookId = '';
@@ -218,6 +219,7 @@ export class WereadPanel {
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
+        nodeIntegrationInSubFrames: true,
         webSecurity: true,
       },
     });
@@ -416,6 +418,9 @@ export class WereadPanel {
     addOn('weread-panel:capture', weread, capture => {
       this._recordCapture(capture, { notify: !this._autoCopying });
     });
+    addOn('weread-panel:selection', weread, selection => {
+      this._recordSelection(selection);
+    });
     addOn('weread-panel:context', weread, ctx => {
       this._setContext({
         url: isWereadUrl(ctx?.url) ? ctx.url : this.lastContext.url,
@@ -486,6 +491,25 @@ export class WereadPanel {
 
   // -- capture / send ------------------------------------------------------
 
+  _recordSelection(selection) {
+    const quote = String(selection?.quote ?? '').trim();
+    if (!quote) {
+      if (selection && Object.prototype.hasOwnProperty.call(selection, 'quote')) {
+        this.lastSelection = null;
+      }
+      return;
+    }
+    const url = isWereadUrl(selection?.url) ? selection.url : this.lastContext.url;
+    const chapterTitle = String(selection?.chapterTitle ?? '').trim() || this.lastContext.chapterTitle;
+    this.lastSelection = {
+      quote,
+      url,
+      chapterTitle,
+      apiBookId: this.lastApiBookId,
+      at: Date.now(),
+    };
+  }
+
   _recordCapture(capture, { notify = true } = {}) {
     const quote = String(capture?.quote ?? '').trim();
     if (!quote) return null;
@@ -497,10 +521,58 @@ export class WereadPanel {
       source: capture?.source === 'clipboard' ? 'clipboard' : 'copy',
     };
     this.lastCapture = recorded;
+    this.lastSelection = { ...recorded, at: Date.now() };
     if (notify) this._pushState({ toast: 'captured' });
     else this._pushState();
     this._resolveCaptureWaiter(recorded);
     return recorded;
+  }
+
+  _selectionFallback() {
+    const cached = this.lastSelection;
+    if (!cached?.quote) return null;
+    if (Date.now() - Number(cached.at || 0) > 5 * 60 * 1000) return null;
+    if (cached.url && this.lastContext.url && cached.url !== this.lastContext.url) return null;
+    const recorded = {
+      quote: cached.quote,
+      url: cached.url || this.lastContext.url,
+      chapterTitle: cached.chapterTitle || this.lastContext.chapterTitle,
+      apiBookId: this.lastApiBookId || cached.apiBookId,
+      source: 'copy',
+    };
+    this.lastCapture = recorded;
+    return recorded;
+  }
+
+  _sendToReaderFrames(channel) {
+    const content = this.view?.webContents;
+    if (!content || content.isDestroyed()) return;
+    try {
+      const frames = content.mainFrame?.framesInSubtree ?? [content.mainFrame];
+      for (const frame of frames) {
+        try { frame.send(channel); } catch { /* frame went away */ }
+      }
+    } catch {
+      try { content.send(channel); } catch { /* view went away */ }
+    }
+  }
+
+  _requestFrameCopy() {
+    const content = this.view?.webContents;
+    if (!content || content.isDestroyed()) return;
+    this._sendToReaderFrames('weread-panel:copy-request');
+    try {
+      const frames = content.mainFrame?.framesInSubtree ?? [content.mainFrame];
+      for (const frame of frames) {
+        try {
+          if (typeof frame?.executeJavaScript === 'function') {
+            // A user gesture lets the page's own copy handler run even when
+            // the toolbar click moved focus away from the reader view.
+            void frame.executeJavaScript("document.execCommand('copy')", true).catch(() => {});
+          }
+        } catch { /* frame went away */ }
+      }
+    } catch { /* frame enumeration unavailable */ }
   }
 
   _waitForCapture(timeoutMs = 450) {
@@ -538,24 +610,21 @@ export class WereadPanel {
     const content = this.view?.webContents;
     if (!content || content.isDestroyed()) return null;
     const previousClipboard = clipboard.readText();
-    const wait = this._waitForCapture(450);
+    const wait = this._waitForCapture(600);
     this._autoCopying = true;
     let fallbackTimer = null;
     try {
+      try { content.focus(); } catch { /* focus is best-effort */ }
       try {
         content.copy();
       } catch { /* editing command unavailable */ }
       fallbackTimer = setTimeout(() => {
-        try {
-          if (this.view && !this.view.webContents.isDestroyed()) {
-            this.view.webContents.send('weread-panel:copy-request');
-          }
-        } catch { /* view went away */ }
+        this._requestFrameCopy();
       }, 80);
       let captured = await wait;
       clearTimeout(fallbackTimer);
       if (!captured) {
-        await new Promise(resolve => setTimeout(resolve, 80));
+        await new Promise(resolve => setTimeout(resolve, 100));
         if (!this.disposed && this.view && !this.view.webContents.isDestroyed()) {
           const after = clipboard.readText().trim();
           if (after && after !== previousClipboard.trim()) {
@@ -579,10 +648,13 @@ export class WereadPanel {
   }
 
   async _sendFromMain() {
-    if (!this.lastCapture || this.lastCapture.source !== 'clipboard') {
-      await this._copyCurrentSelection();
+    let capture = null;
+    if (this.lastCapture && this.lastCapture.source === 'clipboard') {
+      capture = this.lastCapture;
+    } else {
+      capture = await this._copyCurrentSelection();
+      if (!capture) capture = this._selectionFallback();
     }
-    const capture = this.lastCapture;
     if (!capture) return { ok: false, code: 'nothing_captured' };
     const payload = buildSelectionPayload(capture);
     if (!payload.book_id) return { ok: false, code: 'not_reader_page' };
@@ -609,6 +681,7 @@ export class WereadPanel {
       const result = await response.json();
       const sent = { quote: payload.quote };
       this.lastCapture = null;
+      this.lastSelection = null;
       this._pushState({ sent });
       this._notifyMainEvent('desktop-weread:quoted', {
         selectionId: String(result?.selection_id ?? ''),
@@ -656,6 +729,9 @@ export class WereadPanel {
     const bookId = webBookIdFromUrl(url) ?? null;
     const previous = this.lastContext;
     const changed = url !== previous.url || chapterTitle !== previous.chapterTitle || bookId !== previous.bookId;
+    if (url !== previous.url || (chapterTitle && chapterTitle !== previous.chapterTitle)) {
+      this.lastSelection = null;
+    }
     this.lastContext = { url, chapterTitle, bookId };
     if (bookId !== previous.bookId) this._lookupBookTitle(bookId);
     if (changed) this._pushState();

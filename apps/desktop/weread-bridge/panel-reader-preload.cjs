@@ -1,11 +1,15 @@
-// Preload for the embedded panel's weread.qq.com `WebContentsView`. Exposes nothing to the
-// page — no `contextBridge` call, no privileged surface. In the isolated
-// world it only observes the page's shared DOM to report minimal capture data
-// to the main process (design §6.4.3):
+// Preload for the embedded WeRead reader's weread.qq.com `WebContentsView`
+// (and its child frames). Exposes nothing to the page — no `contextBridge`
+// call, no privileged surface. In the isolated world it only observes the
+// page's shared DOM to report minimal capture data to the main process
+// (design §6.4.3):
 //
 // * `copy` events: `clipboardData.getData("text/plain")` is the primary
-//   capture path — WeRead's reader keeps DOM selection empty, so
-//   `window.getSelection()` is never used.
+//   capture path when the page handles copying itself.
+// * selection tracking: WeRead renders chapters in the page (and can host the
+//   text in a child frame). Reporting the DOM selection as soon as it is made
+//   keeps the passage available even when clicking the toolbar moves focus and
+//   clears the page selection.
 // * chapter title: the reader's own `.renderTargetPageInfo_header_chapterTitle`
 //   element (fallbacks: any `chapterTitle` / `chapter_title` class).
 // * current context (URL + chapter title) pushed to the toolbar whenever it
@@ -18,6 +22,15 @@
 // user explicitly clicks a send control.
 
 const { ipcRenderer } = require('electron');
+
+const CONTEXT_CHANNEL = 'weread-panel:context';
+const CAPTURE_CHANNEL = 'weread-panel:capture';
+const SELECTION_CHANNEL = 'weread-panel:selection';
+const COPY_REQUEST_CHANNEL = 'weread-panel:copy-request';
+
+const IS_MAIN_FRAME = (() => {
+  try { return window.top === window; } catch { return false; }
+})();
 
 const CHAPTER_SELECTORS = [
   '.renderTargetPageInfo_header_chapterTitle',
@@ -35,26 +48,31 @@ function readChapterTitle() {
   return '';
 }
 
+function frameUrl() {
+  try { return String(location.href || ''); } catch { return ''; }
+}
+
 let lastChapter = '';
 let lastUrl = '';
 
 function reportContext() {
-  const url = location.href;
+  if (!IS_MAIN_FRAME) return;
+  const url = frameUrl();
   if (!url || !url.startsWith('https://weread.qq.com/')) return;
   const chapterTitle = readChapterTitle();
   if (chapterTitle === lastChapter && url === lastUrl) return;
   lastChapter = chapterTitle;
   lastUrl = url;
-  ipcRenderer.send('weread-panel:context', { url, chapterTitle });
+  ipcRenderer.send(CONTEXT_CHANNEL, { url, chapterTitle });
 }
 
-// Primary capture path: the page's `copy` event, read synchronously. WeRead's
-// reader writes the selected passage into `event.clipboardData` in its own
-// listener; preload scripts run before page scripts, so a document-level
-// bubble listener registered here would run first and see empty clipboardData.
-// Listening on `window` (the last bubble target) after the page is ready lets
-// the page populate the clipboard first.
+// Capture path: the page's `copy` event, read synchronously. Listen on
+// `window` after the page is ready so WeRead's own handler has already filled
+// `clipboardData` before this isolated-world listener reads it.
 let lastCaptured = { quote: '', at: 0 };
+let cachedSelection = { quote: '', url: '' };
+let lastReportedSelection = { quote: '', url: '' };
+let selectionTimer = null;
 
 function readSelectedText() {
   try {
@@ -64,25 +82,62 @@ function readSelectedText() {
   return '';
 }
 
-function emitCapture(quote, source) {
+function rememberSelection(quote) {
+  const text = String(quote ?? '').trim();
+  if (!text) return;
+  cachedSelection = { quote: text, url: frameUrl() };
+}
+
+function emitCapture(quote, source, { force = false } = {}) {
   const text = String(quote ?? '').trim();
   if (!text) return false;
   const now = Date.now();
-  if (text === lastCaptured.quote && now - lastCaptured.at < 800) return true;
+  if (!force && text === lastCaptured.quote && now - lastCaptured.at < 800) return true;
   lastCaptured = { quote: text, at: now };
-  ipcRenderer.send('weread-panel:capture', {
+  rememberSelection(text);
+  ipcRenderer.send(CAPTURE_CHANNEL, {
     quote: text,
-    url: location.href,
+    url: frameUrl(),
     chapterTitle: readChapterTitle(),
     source,
   });
   return true;
 }
 
+function reportSelection() {
+  const url = frameUrl();
+  const quote = readSelectedText();
+  if (!quote) {
+    // Blur (for example clicking the toolbar) can clear the page selection;
+    // keep the cached passage in that case. Only an in-page deselect clears it.
+    let focused = false;
+    try { focused = Boolean(document.hasFocus && document.hasFocus()); } catch { /* ignore */ }
+    if (focused && lastReportedSelection.quote) {
+      lastReportedSelection = { quote: '', url };
+      cachedSelection = { quote: '', url };
+      ipcRenderer.send(SELECTION_CHANNEL, { quote: '', url, chapterTitle: readChapterTitle() });
+    }
+    return;
+  }
+  if (quote === lastReportedSelection.quote && url === lastReportedSelection.url) return;
+  lastReportedSelection = { quote, url };
+  rememberSelection(quote);
+  ipcRenderer.send(SELECTION_CHANNEL, { quote, url, chapterTitle: readChapterTitle() });
+}
+
+function scheduleSelectionReport(delay = 120) {
+  if (selectionTimer) clearTimeout(selectionTimer);
+  selectionTimer = setTimeout(() => {
+    selectionTimer = null;
+    reportSelection();
+  }, delay);
+}
+
 function handleCopy(event) {
   try {
     const fromEvent = String(event.clipboardData && event.clipboardData.getData('text/plain') || '').trim();
     const quote = fromEvent || readSelectedText();
+    if (quote) rememberSelection(quote);
     emitCapture(quote, fromEvent ? 'copy' : 'selection');
   } catch { /* copy interception is best-effort */ }
 }
@@ -95,14 +150,19 @@ function installCopyCapture() {
   // emitCapture keeps a single copy from reporting twice.
   document.addEventListener('copy', handleCopy);
   window.addEventListener('copy', handleCopy);
+  document.addEventListener('selectionchange', () => scheduleSelectionReport(140));
+  document.addEventListener('mouseup', () => scheduleSelectionReport(0), true);
+  document.addEventListener('keyup', () => scheduleSelectionReport(0), true);
 }
 
-// Main process asks the page to copy the current selection when the user clicks
-// "Quote Selection" without pressing Ctrl+C first.
-ipcRenderer.on('weread-panel:copy-request', () => {
+// Main process asks every frame to copy/report the current selection when the
+// user clicks "Quote Selection" without pressing Ctrl+C first.
+ipcRenderer.on(COPY_REQUEST_CHANNEL, () => {
   try {
-    const selected = readSelectedText();
-    if (selected) emitCapture(selected, 'selection');
+    const current = readSelectedText();
+    const cached = cachedSelection.url === frameUrl() ? cachedSelection.quote : '';
+    const selected = current || cached;
+    if (selected) emitCapture(selected, 'selection', { force: true });
   } catch { /* ignore */ }
   try {
     document.execCommand('copy');
