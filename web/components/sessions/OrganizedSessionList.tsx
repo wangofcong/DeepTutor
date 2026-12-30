@@ -72,6 +72,7 @@ import {
   type SidebarGroupEntry,
 } from "@/lib/sidebar-entries";
 import { FolderNameDialog } from "@/components/sessions/FolderNameDialog";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   readCollapsedGroups,
   writeCollapsedGroups,
@@ -332,13 +333,26 @@ export default function OrganizedSessionList({
     refreshAfterFolderWrite();
   };
 
+  // Deletion asks through the in-app confirm dialog (danger tone), not the
+  // native browser confirm — same rule as the naming dialog above.
+  const [folderToDelete, setFolderToDelete] = useState<SessionFolder | null>(null);
+  const [deletingFolder, setDeletingFolder] = useState(false);
   const deleteFolderById = (folder: SessionFolder) => {
-    if (!window.confirm(t("Delete this group? Its conversations stay, ungrouped."))) return;
+    setFolderToDelete(folder);
+  };
+  const confirmDeleteFolder = () => {
+    const folder = folderToDelete;
+    if (!folder || deletingFolder) return;
+    setDeletingFolder(true);
     deleteSessionFolder(folder.id)
       .then(refreshAfterFolderWrite)
       .catch((err) =>
         notify(err instanceof Error ? err.message : String(err), { tone: "error" }),
-      );
+      )
+      .finally(() => {
+        setDeletingFolder(false);
+        setFolderToDelete(null);
+      });
   };
 
   const addSecondaryFolder = (parent: SessionFolder) => {
@@ -967,6 +981,21 @@ export default function OrganizedSessionList({
       onSubmit={submitFolderDialog}
     />
   );
+  const folderDeleteNode = (
+    <ConfirmDialog
+      open={folderToDelete !== null}
+      title={t("Delete group")}
+      tone="danger"
+      confirmLabel={t("Delete")}
+      busy={deletingFolder}
+      onConfirm={confirmDeleteFolder}
+      onCancel={() => {
+        if (!deletingFolder) setFolderToDelete(null);
+      }}
+    >
+      {t("Delete this group? Its conversations stay, ungrouped.")}
+    </ConfirmDialog>
+  );
 
   if (timeline) {
     const time = (row: SessionSummary) =>
@@ -998,6 +1027,7 @@ export default function OrganizedSessionList({
           }
         />
         {folderDialogNode}
+        {folderDeleteNode}
       </div>
     );
   }
@@ -1013,6 +1043,7 @@ export default function OrganizedSessionList({
       )}
 
       {folderDialogNode}
+      {folderDeleteNode}
     </div>
   );
 }

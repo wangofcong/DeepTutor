@@ -31,6 +31,7 @@ import {
 import { readingWorkspaceIdOf, sessionRoute } from "@/lib/mastery-session";
 import { readingCollectionRoute } from "@/lib/learning-routes";
 import { subscribeSessionChanges } from "@/lib/session-events";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 export default function WorkspaceSidebar() {
   const { t } = useTranslation();
@@ -176,30 +177,43 @@ export default function WorkspaceSidebar() {
     [sessions],
   );
 
-  const handleDeleteSession = useCallback(
-    async (sessionId: string) => {
-      if (!window.confirm(t("Permanently delete this chat and its tutor threads? This cannot be undone."))) return;
-      const deleted = sessions.find(item => item.session_id === sessionId);
-      await deleteSession(sessionId, sessionWorkspaceId(deleted));
-      setSessions((prev) =>
-        prev.filter((session) => session.session_id !== sessionId),
+  // Deletion confirms through the in-app dialog (danger tone), not the
+  // native browser confirm.
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const handleDeleteSession = useCallback((sessionId: string) => {
+    setDeleteTargetId(sessionId);
+  }, []);
+
+  const confirmDeleteSession = useCallback(async () => {
+    const sessionId = deleteTargetId;
+    if (!sessionId) return;
+    setDeleteTargetId(null);
+    const deleted = sessions.find(item => item.session_id === sessionId);
+    await deleteSession(sessionId, sessionWorkspaceId(deleted));
+    setSessions((prev) =>
+      prev.filter((session) => session.session_id !== sessionId),
+    );
+    if (selectedSessionId === sessionId) {
+      cancelStreamingTurn();
+      newSession({ workspaceId: activeWorkspaceId() || null });
+      // A reading conversation was open beside its material; deleting it
+      // should leave the reader on that material, not throw them to /chat.
+      const readingId = deleted ? readingWorkspaceIdOf(deleted) : "";
+      navigateTask(
+        readingId
+          ? readingCollectionRoute(readingId, sessionWorkspaceId(deleted))
+          : "/chat",
+        router.push,
       );
-      if (selectedSessionId === sessionId) {
-        cancelStreamingTurn();
-        newSession({ workspaceId: activeWorkspaceId() || null });
-        // A reading conversation was open beside its material; deleting it
-        // should leave the reader on that material, not throw them to /chat.
-        const readingId = deleted ? readingWorkspaceIdOf(deleted) : "";
-        navigateTask(
-          readingId
-            ? readingCollectionRoute(readingId, sessionWorkspaceId(deleted))
-            : "/chat",
-          router.push,
-        );
-      }
-    },
-    [cancelStreamingTurn, newSession, router, selectedSessionId, t, sessions],
-  );
+    }
+  }, [
+    cancelStreamingTurn,
+    deleteTargetId,
+    newSession,
+    router,
+    selectedSessionId,
+    sessions,
+  ]);
 
   const handleOrganizeSession = useCallback(
     async (sessionId: string, patch: SessionOrganizationPatch) => {
@@ -228,26 +242,38 @@ export default function WorkspaceSidebar() {
   );
 
   return (
-    <LayoutSidebarShell
-      showSessions
-      sessions={liveSessions}
-      liveSessionIds={liveSessionIds}
-      masteryTopics={masteryTopics}
-      readingCollections={readingCollections}
-      activeSessionId={selectedSessionId}
-      loadingSessions={loadingSessions}
-      onNewChat={handleNewChat}
-      onSelectSession={handleSelectSession}
-      onRenameSession={handleRenameSession}
-      onDeleteSession={handleDeleteSession}
-      onOrganizeSession={handleOrganizeSession}
-      footerSlot={(collapsed) => (
-        <>
-          <ProfileLink collapsed={collapsed} />
-          <AdminLink collapsed={collapsed} />
-          <LogoutButton collapsed={collapsed} />
-        </>
-      )}
-    />
+    <>
+      <LayoutSidebarShell
+        showSessions
+        sessions={liveSessions}
+        liveSessionIds={liveSessionIds}
+        masteryTopics={masteryTopics}
+        readingCollections={readingCollections}
+        activeSessionId={selectedSessionId}
+        loadingSessions={loadingSessions}
+        onNewChat={handleNewChat}
+        onSelectSession={handleSelectSession}
+        onRenameSession={handleRenameSession}
+        onDeleteSession={handleDeleteSession}
+        onOrganizeSession={handleOrganizeSession}
+        footerSlot={(collapsed) => (
+          <>
+            <ProfileLink collapsed={collapsed} />
+            <AdminLink collapsed={collapsed} />
+            <LogoutButton collapsed={collapsed} />
+          </>
+        )}
+      />
+      <ConfirmDialog
+        open={deleteTargetId !== null}
+        title={t("Delete chat")}
+        tone="danger"
+        confirmLabel={t("Delete")}
+        onConfirm={() => void confirmDeleteSession()}
+        onCancel={() => setDeleteTargetId(null)}
+      >
+        {t("Permanently delete this chat and its tutor threads? This cannot be undone.")}
+      </ConfirmDialog>
+    </>
   );
 }
