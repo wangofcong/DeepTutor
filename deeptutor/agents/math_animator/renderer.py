@@ -14,7 +14,7 @@ from deeptutor.services.manim_runtime import ManimRuntime, resolve_manim_runtime
 from deeptutor.services.path_service import get_path_service
 
 from .models import RenderedArtifact, RenderResult
-from .utils import build_repair_error_message, slugify_filename, trim_error_message
+from .utils import build_repair_error_message, ensure_manim_star_import, slugify_filename, trim_error_message
 
 YON_IMAGE_PATTERN = re.compile(
     r"###\s*YON_IMAGE_(\d+)_START\s*###\s*(.*?)\s*###\s*YON_IMAGE_\1_END\s*###",
@@ -62,6 +62,7 @@ class ManimRenderService:
 
     async def render(self, *, code: str, output_mode: str, quality: str) -> RenderResult:
         await self._emit_progress(f"Preparing {output_mode} render workspace (quality={quality}).")
+        code = ensure_manim_star_import(code)
         source_name = "scene.py" if output_mode == "video" else "scene_image.py"
         source_path = self.source_dir / source_name
         source_path.write_text(code, encoding="utf-8")

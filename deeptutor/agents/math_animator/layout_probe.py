@@ -133,8 +133,11 @@ def _probe(code_path: str, scene_name: str) -> dict:
             p = curve_samples(s)
             if not len(p):
                 continue
+            # Only an object that never enters the frame is a layout bug — a
+            # plotted curve exiting the frame is normal (Manim clips it), and
+            # flagging it burned every repair round on an unsatisfiable note.
             out = (np.abs(p[:, 0] - cx) > fw + 0.02) | (np.abs(p[:, 1] - cy) > fh + 0.02)
-            offscreen += int(out.any())
+            offscreen += int(out.all())
             for m, x0, y0, x1, y1 in boxes:
                 if s in m.get_family():
                     continue
@@ -191,6 +194,7 @@ def scene_name_of(code: str) -> str | None:
 async def geometry_review(code: str, *, runtime: ManimRuntime | None = None):
     """Layout review of a video scene; ``None`` when it could not run (never blocks the render)."""
     from deeptutor.agents.math_animator.models import VisualReviewResult
+    from deeptutor.agents.math_animator.utils import ensure_manim_star_import
     from deeptutor.services.manim_runtime import resolve_manim_runtime
 
     scene = scene_name_of(code)
@@ -199,7 +203,9 @@ async def geometry_review(code: str, *, runtime: ManimRuntime | None = None):
     runtime = runtime or resolve_manim_runtime()
     with tempfile.TemporaryDirectory(prefix="manim-probe-") as tmp:
         path = Path(tmp) / "scene.py"
-        path.write_text(code, encoding="utf-8")
+        # Same normalization as the renderer: a partial whitelist import must
+        # not crash the probe (the render itself sees the fixed code too).
+        path.write_text(ensure_manim_star_import(code), encoding="utf-8")
         try:
             proc = await asyncio.create_subprocess_exec(
                 *runtime.command(str(Path(__file__).resolve()), str(path), scene),

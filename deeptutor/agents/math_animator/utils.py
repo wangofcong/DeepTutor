@@ -114,9 +114,24 @@ def escalated_max_tokens(base: int, truncations: int) -> int:
     return min(int(base * 2), int(base * 1.5**truncations))
 
 
+def ensure_manim_star_import(code: str) -> str:
+    """Guarantee every Manim symbol resolves in generated scene code.
+
+    The prompt shows ``from manim import *``, but models keep writing a
+    partial whitelist import (``from manim import Scene, Axes, ...``) and
+    then use symbols outside it — a dry-run ``NameError`` (e.g. ``LEFT``)
+    that crashes the probe and every render attempt. Prepending a wildcard
+    import fills the gaps; names the code binds itself still win.
+    """
+    if re.search(r"^\s*from\s+manim\s+import\s+\*", (code or ""), re.MULTILINE):
+        return code
+    return "from manim import *\n" + (code or "")
+
+
 __all__ = [
     "build_repair_error_message",
     "describe_unusable_output",
+    "ensure_manim_star_import",
     "escalated_max_tokens",
     "extract_json_object",
     "slugify_filename",
