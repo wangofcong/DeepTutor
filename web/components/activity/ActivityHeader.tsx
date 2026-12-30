@@ -25,6 +25,7 @@ export function ActivityHeader({
   orbSpeed = 1,
   label,
   duration,
+  progress,
   summary,
   settled = false,
   expandable = false,
@@ -42,6 +43,8 @@ export function ActivityHeader({
   label: ReactNode;
   /** Elapsed time, already formatted. */
   duration?: string | null;
+  /** Coarse pipeline position ("Stage 4/5 · Retry 2/4"), already formatted. */
+  progress?: string | null;
   /**
    * What the stack below holds ("2 tool calls"). Shown in both states: closed
    * it is the reason to open, and open it is still the count — a line that
@@ -75,6 +78,11 @@ export function ActivityHeader({
       {duration ? (
         <span className="text-[12px] font-medium tabular-nums text-[var(--muted-foreground)]/55">
           · {duration}
+        </span>
+      ) : null}
+      {progress ? (
+        <span className="text-[12px] font-medium tabular-nums text-[var(--muted-foreground)]/55">
+          · {progress}
         </span>
       ) : null}
       {summary ? (

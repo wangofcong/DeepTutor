@@ -1498,6 +1498,65 @@ function getReasoningProgressStatusLabel(
   return null;
 }
 
+/**
+ * Coarse stage readout for long-running pipelines ("Stage 4/5 · Retry 2/4").
+ *
+ * Deliberately frontend-only: the stage totals come from this static table of
+ * the built-in pipelines' stage lists, and the retry count reads the repair
+ * manager's status lines — no backend event changes. It is a position
+ * indicator, not an estimate: the bar jumps at stage boundaries and says
+ * nothing about how long the current stage will take (option C's time
+ * extrapolation was rejected for exactly that dishonesty).
+ */
+const CAPABILITY_STAGE_LISTS: string[][] = [
+  // math_animator — "render_output" is a render call inside the retry stage,
+  // not its own stage block.
+  ["concept_analysis", "concept_design", "code_generation", "code_retry", "summary"],
+  ["rephrasing", "decomposing", "researching", "reporting"],
+  ["retrieving", "script_writing", "voice_generation", "publishing"],
+  ["code_generation", "render_check", "render_output"],
+  ["ideation", "generation"],
+  ["analyzing", "generating", "reviewing"],
+];
+/** Mirrors the repair manager's default max_retries for math_animator. */
+const MATH_ANIMATOR_MAX_RETRIES = 4;
+
+function getStageProgressReadout(
+  events: StreamEvent[],
+  t: (key: string, opts?: Record<string, unknown>) => string,
+  isStreaming: boolean,
+): string | null {
+  if (!isStreaming) return null;
+  const seen: string[] = [];
+  let retryAttempt = 0;
+  for (const event of events) {
+    if (event.type === "stage_start") {
+      const stage = String(event.stage || "");
+      if (stage && !seen.includes(stage)) seen.push(stage);
+    } else if (event.type === "progress" && event.stage === "code_retry") {
+      const match = event.content.match(/retry #(\d+)/i);
+      if (match) retryAttempt = Math.max(retryAttempt, Number(match[1]));
+    }
+  }
+  if (!seen.length) return null;
+  const parts: string[] = [];
+  const list = CAPABILITY_STAGE_LISTS.find((candidates) =>
+    seen.some((stage) => candidates.includes(stage)),
+  );
+  if (list) {
+    const index = list.indexOf(seen[seen.length - 1]);
+    if (index >= 0) {
+      parts.push(t("Stage {{index}}/{{total}}", { index: index + 1, total: list.length }));
+    }
+  }
+  if (retryAttempt > 0) {
+    parts.push(
+      t("Retry {{attempt}}/{{max}}", { attempt: retryAttempt, max: MATH_ANIMATOR_MAX_RETRIES }),
+    );
+  }
+  return parts.length ? parts.join(" · ") : null;
+}
+
 export function StreamingStatus({
   events,
   isStreaming,
@@ -1586,6 +1645,7 @@ export function StreamingStatus({
     getDeepResearchStatusLabel(events, t, Boolean(isStreaming)) ??
     getReasoningProgressStatusLabel(events, t, Boolean(isStreaming)) ??
     modeLabel;
+  const stageProgress = getStageProgressReadout(events, t, Boolean(isStreaming));
 
   // Single turn-level clock. Ticks every second while the turn is in
   // flight and freezes on the final elapsed time once the answer ends —
@@ -1638,6 +1698,7 @@ export function StreamingStatus({
       orbSpeed={MODE_SPEED[mode] ?? 1}
       label={label}
       duration={durationLabel}
+      progress={stageProgress}
       settled={mode === "responded"}
       expandable={expandable}
       expanded={expanded}
