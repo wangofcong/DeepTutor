@@ -862,7 +862,14 @@ class WebSearchTool(_PromptHintsMixin, BaseTool):
             ),
             parameters=[
                 ToolParameter(
-                    name="query", type="string", description="Natural-language search query."
+                    name="query",
+                    type="string",
+                    description=(
+                        "Natural-language search query. For Chinese queries "
+                        "include at least one English keyword — pure Chinese "
+                        "long queries get mis-segmented by some engines and "
+                        "return dictionary-style irrelevant results."
+                    ),
                 ),
             ],
         )
@@ -871,7 +878,12 @@ class WebSearchTool(_PromptHintsMixin, BaseTool):
         from deeptutor.tools.web_search import web_search
 
         # Model calls search in memory; programmatic callers own result-file paths.
-        result = await asyncio.to_thread(web_search, query=kwargs.get("query", ""))
+        # Fetch the provider ceiling (10): some engines rank dictionary-style
+        # entries first for long Chinese queries, and the relevant tail only
+        # survives if more than 5 rows are requested.
+        result = await asyncio.to_thread(
+            web_search, query=kwargs.get("query", ""), max_results=10
+        )
 
         if isinstance(result, dict):
             answer = result.get("answer", "")
