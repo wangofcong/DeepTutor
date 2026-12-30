@@ -116,6 +116,10 @@ rephrase:
     {topic}
 
     Decide whether you need any clarifying question. If yes, emit ``TOOL`` with an ``ask_user`` call. Otherwise emit ``FINISH`` with the refined research target.
+  conversation_context: |
+    Prior conversation context (oldest first; overlong excerpts are truncated). The user's current request may refer to earlier results ("the results above", "what we just discussed") — resolve such references against this context before claiming anything is missing. If the request is clearly about reusing, exporting, or continuing these earlier results rather than starting a brand-new study, make that explicit in your clarification (offering, e.g., to proceed from the existing material vs. start fresh) instead of treating the topic as if the conversation were empty.
+
+    {digest}
 
 # =======================================================================
 # Phase 2 — Decompose

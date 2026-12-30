@@ -797,6 +797,15 @@ class ResearchPipeline:
             max_questions_per_round=self.rephrase_max_questions_per_round,
         )
         user_prompt = self._t("rephrase.user_template", topic=topic)
+        # Ground the host in the session it was invoked from: without this a
+        # follow-up that references earlier results ("把上面的研究结果保存成
+        # PDF") gets "no such content found" because the rephrase call ships
+        # no history of its own.
+        digest = _conversation_digest(context.conversation_history, topic=topic)
+        if digest:
+            user_prompt += "\n\n" + self._t(
+                "rephrase.conversation_context", digest=digest
+            )
         messages = self._build_system_user_messages(
             system_prompt, user_prompt, image_attachments=image_attachments
         )
@@ -2423,6 +2432,50 @@ class ResearchPipeline:
 
 _REPORT_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
 _REPORT_SECTION_HEADING_RE = re.compile(r"\A##\s+(\d+)\.\s*\S")
+
+
+def _conversation_digest(
+    history: list[dict[str, Any]] | None,
+    *,
+    topic: str,
+    max_messages: int = 8,
+    max_chars_per_message: int = 1600,
+    max_total_chars: int = 6000,
+) -> str:
+    """Bounded plain-text digest of prior session turns for the rephrase host.
+
+    The rephrase phase is a fresh LLM call that sees only the raw topic, so a
+    follow-up like "save the results above into a PDF" read as a brand-new
+    task and the host claimed it could not find the referenced research.
+    This digest grounds it. Long assistant reports are cut to their head:
+    the host only needs to recognize that the referenced material exists,
+    not reproduce it. Newest messages win; empty/tool rows are skipped.
+    """
+    rows: list[str] = []
+    total = 0
+    for item in reversed(history or []):
+        if len(rows) >= max_messages or total >= max_total_chars:
+            break
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "")
+        if role not in ("user", "assistant"):
+            continue
+        content = item.get("content")
+        if isinstance(content, list):  # multimodal parts — keep the text only
+            content = " ".join(
+                str(part.get("text") or "") for part in content if isinstance(part, dict)
+            )
+        content = str(content or "").strip()
+        if not content:
+            continue
+        if role == "user" and content == topic.strip():
+            continue  # the current request is already the topic above
+        if len(content) > max_chars_per_message:
+            content = content[:max_chars_per_message] + " …[truncated]"
+        rows.append(f"{role}: {content}")
+        total += len(content) + len(role) + 2
+    return "\n\n".join(reversed(rows))
 
 
 def _report_heading_number(body: str) -> int | None:
