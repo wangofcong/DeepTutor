@@ -116,6 +116,9 @@ const VideoLessonFrame = dynamic(
 const SvgPreview = dynamic(
   () => import("@/components/chat/preview/previewers/SvgPreview"),
 );
+const HtmlPreview = dynamic(
+  () => import("@/components/chat/preview/previewers/HtmlPreview"),
+);
 const MarkdownPreview = dynamic(
   () => import("@/components/chat/preview/previewers/MarkdownPreview"),
 );
@@ -1909,6 +1912,8 @@ const PreviewBody = memo(function PreviewBody({
           <MarkdownPreview url={previewUrl} />
         </div>
       );
+    case "html":
+      return <HtmlPreview url={previewUrl} filename={filename} />;
     case "code":
     case "text":
       return (

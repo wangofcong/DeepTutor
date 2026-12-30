@@ -25,6 +25,7 @@ const PdfPreview = dynamic(() => import("./previewers/PdfPreview"));
 const ImagePreview = dynamic(() => import("./previewers/ImagePreview"));
 const VideoPreview = dynamic(() => import("./previewers/VideoPreview"));
 const SvgPreview = dynamic(() => import("./previewers/SvgPreview"));
+const HtmlPreview = dynamic(() => import("./previewers/HtmlPreview"));
 const MarkdownPreview = dynamic(() => import("./previewers/MarkdownPreview"));
 const TextPreview = dynamic(() => import("./previewers/TextPreview"));
 const DocxPreview = dynamic(() => import("./previewers/DocxPreview"));
@@ -412,6 +413,8 @@ const PreviewBody = memo(function PreviewBody({
           <MarkdownPreview url={previewUrl} />
         </div>
       );
+    case "html":
+      return <HtmlPreview url={previewUrl} filename={filename} />;
     case "code":
     case "text":
       return (

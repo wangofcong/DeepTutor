@@ -15,6 +15,7 @@ export type PreviewKind =
   | "image"
   | "video"
   | "svg"
+  | "html"
   | "markdown"
   | "code"
   | "text"
@@ -102,6 +103,9 @@ export function previewKindFor(source: FilePreviewSource): PreviewKind {
   if (ext === ".svg" || mime === "image/svg+xml") return "svg";
   if (isImage(source, ext)) return "image";
   if (VIDEO_EXTS.has(ext) || mime.startsWith("video/")) return "video";
+  // Rendered HTML beats source view: the document skills' deliverables
+  // (.html one-pagers, reports) are meant to be read as pages, not code.
+  if (ext === ".html" || ext === ".htm" || mime === "text/html") return "html";
   if (MARKDOWN_EXTS.has(ext) || mime === "text/markdown") return "markdown";
   if (
     DOCX_EXTS.has(ext) ||
