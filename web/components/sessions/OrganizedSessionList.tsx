@@ -483,7 +483,23 @@ export default function OrganizedSessionList({
   };
 
   const renderFolderSection = () => {
-    if (!foldersSupported || folderTree.primaries.length === 0) return null;
+    if (!foldersSupported) return null;
+    // Zero groups: still offer the entry point, so the first group can be
+    // created from the list itself — in the timeline view too.
+    if (folderTree.primaries.length === 0) {
+      return (
+        <div className="mb-2 pb-2">
+          <button
+            type="button"
+            className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] text-[var(--muted-foreground)] transition-colors hover:bg-background/40 hover:text-[var(--foreground)]"
+            onClick={createPrimaryFolder}
+          >
+            <Plus size={11} />
+            {t("New group")}
+          </button>
+        </div>
+      );
+    }
     return (
       <div className="mb-2 border-b border-[var(--border)]/40 pb-2">
         {folderTree.primaries.map((primary) =>
@@ -932,15 +948,38 @@ export default function OrganizedSessionList({
     );
   };
 
+  // Shared by both render branches: the timeline (date-grouped) view mounts
+  // the same name dialog as the plain list, since both carry the group
+  // section now.
+  const folderDialogNode = (
+    <FolderNameDialog
+      open={folderDialog !== null}
+      heading={
+        folderDialog?.mode === "rename"
+          ? t("Rename group")
+          : folderDialog?.parent
+            ? t("New subgroup")
+            : t("New group")
+      }
+      initialName={folderDialog?.mode === "rename" ? folderDialog.folder.name : ""}
+      submitLabel={folderDialog?.mode === "rename" ? t("Save") : t("Create")}
+      onClose={() => setFolderDialog(null)}
+      onSubmit={submitFolderDialog}
+    />
+  );
+
   if (timeline) {
     const time = (row: SessionSummary) =>
       timeline.sort === "createdAt" ? row.created_at : row.updated_at;
-    const found = roots.filter((row) =>
+    // Filed conversations live under their group section above, so the date
+    // buckets keep only what is not filed — same reading as the plain list.
+    const found = unfiledRoots.filter((row) =>
       matches(displaySessionTitle(row.title, placeholderLabel), timeline.query),
     );
     return (
       <div className="py-0.5">
         {workspaceMoveError && <p role="alert" className="px-2 py-1 text-xs text-[var(--destructive)]">{workspaceMoveError}</p>}
+        {renderFolderSection()}
         <RecordGroups
           rows={found
             .filter((row) => !row.preferences?.pinned)
@@ -958,6 +997,7 @@ export default function OrganizedSessionList({
             </p>
           }
         />
+        {folderDialogNode}
       </div>
     );
   }
@@ -972,20 +1012,7 @@ export default function OrganizedSessionList({
           : renderSortableRow(entry.session),
       )}
 
-      <FolderNameDialog
-        open={folderDialog !== null}
-        heading={
-          folderDialog?.mode === "rename"
-            ? t("Rename group")
-            : folderDialog?.parent
-              ? t("New subgroup")
-              : t("New group")
-        }
-        initialName={folderDialog?.mode === "rename" ? folderDialog.folder.name : ""}
-        submitLabel={folderDialog?.mode === "rename" ? t("Save") : t("Create")}
-        onClose={() => setFolderDialog(null)}
-        onSubmit={submitFolderDialog}
-      />
+      {folderDialogNode}
     </div>
   );
 }
