@@ -148,3 +148,72 @@ def test_model_capability_overrides_are_published_on_resolution() -> None:
         assert can_use_native_tool_calling(binding="ollama", model="some-model") is False
     finally:
         set_catalog_capability_overrides([])
+
+
+def _connection_catalog(profile_overrides: dict[str, Any]) -> dict[str, Any]:
+    connection_id = "conn-volc"
+    provider_ref = {
+        "connection_id": connection_id,
+        "binding": "volcengine_agent_plan",
+        "default_base_url": "https://ark.cn-beijing.volces.com/api/plan/v3",
+    }
+    profile = {
+        "id": "llm-p",
+        "name": "VolcEngine",
+        "binding": "volcengine_agent_plan",
+        "provider_ref": provider_ref,
+        "base_url": "",
+        "api_key": "",
+        "api_format": "auto",
+        "models": [
+            {
+                "id": "llm-m",
+                "name": "doubao",
+                "model": "doubao-seed-2.0-mini",
+                "provider_ref": provider_ref,
+            }
+        ],
+    }
+    profile.update(profile_overrides)
+    return {
+        "version": 1,
+        "connections": [
+            {
+                "id": connection_id,
+                "name": "VolcEngine",
+                "provider": "volcengine_agent_plan",
+                "source_service": "llm",
+                "base_url": "",
+                "api_format": "auto",
+                "api_key": "ark-test-key",
+                "models": [],
+            }
+        ],
+        "services": {
+            "llm": {
+                "active_profile_id": "llm-p",
+                "active_model_id": "llm-m",
+                "profiles": [profile],
+            },
+            "embedding": {"active_profile_id": None, "profiles": []},
+            "search": {"active_profile_id": None, "profiles": []},
+        },
+    }
+
+
+def test_volcengine_agent_plan_profile_format_selects_matching_endpoint() -> None:
+    openai = resolve_llm_runtime_config(catalog=_connection_catalog({"api_format": "auto"}))
+    assert openai.provider_name == "volcengine_agent_plan"
+    assert openai.effective_url == "https://ark.cn-beijing.volces.com/api/plan/v3"
+    assert isinstance(
+        provider_factory._build_runtime_provider(_runtime_config(openai)), OpenAICompatProvider
+    )
+
+    anthropic = resolve_llm_runtime_config(
+        catalog=_connection_catalog({"api_format": "anthropic"})
+    )
+    assert anthropic.api_format == "anthropic"
+    assert anthropic.effective_url == "https://ark.cn-beijing.volces.com/api/plan"
+    provider = provider_factory._build_runtime_provider(_runtime_config(anthropic))
+    assert isinstance(provider, AnthropicProvider)
+    assert str(provider._client.base_url).rstrip("/") == "https://ark.cn-beijing.volces.com/api/plan"

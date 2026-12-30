@@ -455,7 +455,7 @@ async def test_web_search_tool_wraps_sync_function(monkeypatch: pytest.MonkeyPat
     result = await WebSearchTool().execute(query="latest benchmark")
 
     assert result.content == "web summary"
-    assert captured == {"query": "latest benchmark"}
+    assert captured == {"query": "latest benchmark", "max_results": 10}
     assert result.sources[0]["url"] == "https://example.com"
 
 

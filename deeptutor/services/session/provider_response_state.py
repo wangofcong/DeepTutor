@@ -14,9 +14,19 @@ MAX_THINKING_BLOCK_BYTES = 256 * 1024
 # These are the output item kinds emitted by the Responses API that the
 # agentic loop can legitimately need on the next request.  In particular,
 # function_call_output is an input item built from our own tool message and
-# must never be accepted from persisted provider state.
+# must never be accepted from persisted provider state. The Anthropic server
+# tool blocks (native web search on Ark Agent Plan) replay inside the
+# assistant message, so they are allowed here too.
 _ALLOWED_RESPONSE_OUTPUT_TYPES = frozenset(
-    {"reasoning", "message", "function_call", "web_search_call", "web_search"}
+    {
+        "reasoning",
+        "message",
+        "function_call",
+        "web_search_call",
+        "web_search",
+        "server_tool_use",
+        "web_search_tool_result",
+    }
 )
 _PRIVATE_MESSAGE_METADATA_KEYS = frozenset({"provider_response_state", "model_turn"})
 

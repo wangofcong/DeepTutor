@@ -196,3 +196,21 @@ def test_orcarouter_is_not_a_builtin_provider() -> None:
     assert find_gateway(api_key="sk-orca-test-key") is None
     assert find_gateway(api_base="https://api.orcarouter.ai/v1") is None
     assert find_gateway(api_key="sk-or-v1-abcdef") == find_by_name("openrouter")
+
+
+def test_volcengine_agent_plan_endpoints_and_detection() -> None:
+    spec = find_by_name("volcengine_agent_plan")
+
+    assert spec is not None
+    assert spec.display_name == "VolcEngine Agent Plan"
+    assert spec.backend == "openai_compat"
+    assert spec.mode == "gateway"
+    assert spec.default_api_base == "https://ark.cn-beijing.volces.com/api/plan/v3"
+    assert spec.default_api_base_for("anthropic") == "https://ark.cn-beijing.volces.com/api/plan"
+    assert "anthropic" in spec.api_formats
+    assert find_by_name("volcengine-agent-plan") == spec
+    assert find_by_name("volcengineagentplan") == spec
+    # The plan endpoint is detected before the generic volcengine keyword.
+    assert find_gateway(api_base="https://ark.cn-beijing.volces.com/api/plan/v3") == spec
+    assert find_gateway(api_base="https://ark.cn-beijing.volces.com/api/plan") == spec
+    assert find_gateway(api_base="https://ark.cn-beijing.volces.com/api/v3").name == "volcengine"

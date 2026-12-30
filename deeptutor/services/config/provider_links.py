@@ -158,6 +158,22 @@ def resolve_profile_provider(
     result["provider" if service == "search" else "binding"] = binding
     for field in CREDENTIAL_FIELDS:
         result[field] = deepcopy(source.get(field, {} if field == "extra_headers" else ""))
+    # A profile's explicit protocol applies to its own provider (#2451). When
+    # one model selects a different provider, use that source's protocol
+    # alongside its URL and credentials. Reference metadata such as the default
+    # URL does not change which provider the model selects.
+    inherited_ref = profile_ref or (
+        {"connection_id": profile["connection_id"]}
+        if profile.get("connection_id")
+        else {"service": service, "profile_id": profile.get("id")}
+    )
+    uses_profile_provider = not model_ref or (
+        isinstance(inherited_ref, dict)
+        and all(
+            ref.get(key) == inherited_ref.get(key)
+            for key in ("connection_id", "service", "profile_id")
+        )
+    )
     # An empty provider URL deliberately uses the service's registry default.
     source_url = str(source.get("base_url") or "")
     target_default = (
@@ -169,9 +185,14 @@ def resolve_profile_provider(
         # References may have been created before the connection changed
         # protocol. Resolve the current vendor default instead of freezing the
         # address captured on the model; explicit connection URLs still win.
-        target_default = (
-            _source_default_url({**source, "binding": binding}, service) or target_default
-        )
+        # A profile-level protocol choice also selects its format-specific
+        # endpoint (e.g. Anthropic Messages on a vendor that serves both).
+        default_source = {**source, "binding": binding}
+        explicit_format = profile.get("api_format") if uses_profile_provider else None
+        if explicit_format and explicit_format != "auto":
+            default_source["api_format"] = explicit_format
+            default_source.pop("wire_api", None)
+        target_default = _source_default_url(default_source, service) or target_default
     result["base_url"] = (
         provider_endpoint(source_url, source_service, service, binding)
         if source_url
@@ -194,22 +215,6 @@ def resolve_profile_provider(
         result["base_url"] = normalize_embedding_endpoint_for_display(
             binding, result["base_url"], (model or {}).get("model")
         )
-    # A profile's explicit protocol applies to its own provider (#2451).
-    # When one model selects a different provider, use that source's protocol
-    # alongside its URL and credentials. Reference metadata such as the default
-    # URL does not change which provider the model selects.
-    inherited_ref = profile_ref or (
-        {"connection_id": profile["connection_id"]}
-        if profile.get("connection_id")
-        else {"service": service, "profile_id": profile.get("id")}
-    )
-    uses_profile_provider = not model_ref or (
-        isinstance(inherited_ref, dict)
-        and all(
-            ref.get(key) == inherited_ref.get(key)
-            for key in ("connection_id", "service", "profile_id")
-        )
-    )
     for field in ("api_format", "wire_api"):
         explicit = profile.get(field) if uses_profile_provider else None
         result[field] = explicit if explicit and explicit != "auto" else source.get(field) or "auto"

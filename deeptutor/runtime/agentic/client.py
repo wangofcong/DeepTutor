@@ -386,6 +386,7 @@ def _build_anthropic_adapter(config: LLMClientConfig, spec: Any) -> Any:
         extra_headers=config.extra_headers,
         supports_prompt_caching=spec.supports_prompt_caching,
         binding=spec.name,
+        native_web_search_models=getattr(spec, "native_web_search_models", ()),
     )
     return _ProviderOpenAIAdapter(anthropic_provider)
 
@@ -425,7 +426,13 @@ def _build_codebuddy_adapter(config: LLMClientConfig, spec: Any) -> Any:
 def _build_claude_code_adapter(config: LLMClientConfig, spec: Any) -> Any:
     from deeptutor.services.llm.provider_core import ClaudeCodeProvider
 
-    return _ProviderOpenAIAdapter(ClaudeCodeProvider(default_model=config.model or None))
+    return _ProviderOpenAIAdapter(
+        ClaudeCodeProvider(
+            default_model=config.model or None,
+            api_key=primary_api_key(config.api_key) or None,
+            api_base=config.base_url or spec.default_api_base_for(config.api_format) or None,
+        )
+    )
 
 
 def _build_direct_openai_adapter(config: LLMClientConfig, spec: Any) -> Any:
@@ -471,7 +478,25 @@ def _build_native_provider_adapter(
         for name in getattr(spec, "native_web_search_models", ())
         if str(name).strip()
     }
-    if model.split("/")[-1] in native_web_search_models and not config.api_version:
+    bare_model = model.split("/")[-1]
+    matches_native = any(
+        bare_model == pattern or bare_model.startswith(pattern)
+        for pattern in native_web_search_models
+    )
+    if (
+        matches_native
+        and not config.api_version
+        and "anthropic" in (spec.api_formats or ())
+        and spec.backend != "anthropic"
+    ):
+        # Ark Agent Plan (and similar gateways that serve both protocols) run
+        # web search server-side only on their Anthropic Messages endpoint:
+        # route the supported model through the anthropic adapter with the
+        # gateway's anthropic base, regardless of the profile's default format.
+        from dataclasses import replace as _dc_replace
+
+        return _build_anthropic_adapter(_dc_replace(config, api_format="anthropic"), spec)
+    if matches_native and not config.api_version:
         # DeepSeek's native web search is a Responses-only capability. Route
         # the supported model through the provider adapter; sibling models
         # stay on the ordinary Chat Completions client.

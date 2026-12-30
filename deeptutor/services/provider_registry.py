@@ -142,6 +142,8 @@ PROVIDER_ALIASES = {
     "anthropic-compatible": "custom_anthropic",
     "volcenginecodingplan": "volcengine_coding_plan",
     "volcengineCodingPlan": "volcengine_coding_plan",
+    "volcengineagentplan": "volcengine_agent_plan",
+    "volcengineAgentPlan": "volcengine_agent_plan",
     "bytepluscodingplan": "byteplus_coding_plan",
     "byteplusCodingPlan": "byteplus_coding_plan",
     "github-copilot": "github_copilot",
@@ -433,6 +435,25 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         is_gateway=True,
         detect_by_base_keyword="stdcmpt",
         default_api_base="https://api.stdcmpt.com/v1",
+    ),
+    ProviderSpec(
+        name="volcengine_agent_plan",
+        keywords=("volcengine-agent-plan", "volcengine_agent_plan"),
+        env_key="OPENAI_API_KEY",
+        display_name="VolcEngine Agent Plan",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="/api/plan",
+        default_api_base="https://ark.cn-beijing.volces.com/api/plan/v3",
+        api_base_by_format=(("anthropic", "https://ark.cn-beijing.volces.com/api/plan"),),
+        strip_model_prefix=True,
+        thinking_style="thinking_type",
+        # Ark's doubao models execute Anthropic's ``web_search`` server tool on
+        # their Messages endpoint (verified live 2026-12-30): ``server_tool_use``
+        # + ``web_search_tool_result`` blocks, gateway-side search. Matching
+        # models route through the anthropic adapter (client.py) so the search
+        # runs on the gateway instead of the local search provider stack.
+        native_web_search_models=("ark-code-latest", "doubao-seed-2.0-mini"),
     ),
     ProviderSpec(
         name="volcengine",

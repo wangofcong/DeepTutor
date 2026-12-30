@@ -48,6 +48,11 @@ SYSTEM_NOTE_LABEL = "[System note]"
 class AnthropicProvider(LLMProvider):
     """LLM provider using the native Anthropic SDK for Claude models."""
 
+    # Class-level defaults keep lightweight constructions (tests, subclasses
+    # that skip __init__) working without the gateway-search wiring.
+    _native_web_search_models: tuple[str, ...] = ()
+    _web_search_max_uses: int = 5
+
     def __init__(
         self,
         api_key: str | None = None,
@@ -56,12 +61,21 @@ class AnthropicProvider(LLMProvider):
         extra_headers: dict[str, str] | None = None,
         supports_prompt_caching: bool = True,
         binding: str = "anthropic",
+        native_web_search_models: tuple[str, ...] = (),
+        web_search_max_uses: int = 5,
     ):
         super().__init__(api_key, api_base)
         self.default_model = default_model
         self.extra_headers = extra_headers or {}
         self._supports_prompt_caching = supports_prompt_caching
         self._binding = binding
+        # Models whose gateway executes ``web_search`` server-side on the
+        # Messages API (Ark Agent Plan doubao, ...): the tool is declared as
+        # the Anthropic server tool instead of a function schema.
+        self._native_web_search_models = tuple(
+            name.strip().lower() for name in native_web_search_models if str(name).strip()
+        )
+        self._web_search_max_uses = max(1, int(web_search_max_uses))
 
         from anthropic import AsyncAnthropic
 
@@ -256,6 +270,30 @@ class AnthropicProvider(LLMProvider):
         blocks = state.get("thinking_blocks")
         return blocks if isinstance(blocks, list) else []
 
+    _SERVER_TOOL_BLOCK_TYPES = frozenset({"server_tool_use", "web_search_tool_result"})
+
+    @classmethod
+    def _replayable_server_tool_blocks(cls, msg: dict[str, Any]) -> list[dict[str, Any]]:
+        """Server-tool blocks (native web search) to replay for this turn.
+
+        Anthropic keeps ``server_tool_use`` / ``web_search_tool_result`` in the
+        assistant message itself, so a multi-round conversation must send them
+        back with the replayed thinking/text blocks or the pairing breaks.
+        They ride the same provider-private state as the thinking blocks.
+        """
+        direct = msg.get("native_output_items")
+        items = direct if isinstance(direct, list) else []
+        if not items:
+            state = normalize_provider_response_state(msg.get("_provider_response_state"))
+            if state is None:
+                return []
+            items = state.get("responses_output_items") or []
+        return [
+            dict(item)
+            for item in items
+            if isinstance(item, dict) and item.get("type") in cls._SERVER_TOOL_BLOCK_TYPES
+        ]
+
     @staticmethod
     def _assistant_blocks(msg: dict[str, Any]) -> list[dict[str, Any]]:
         blocks: list[dict[str, Any]] = []
@@ -272,6 +310,8 @@ class AnthropicProvider(LLMProvider):
                 )
             elif isinstance(tb, dict) and tb.get("type") == "redacted_thinking":
                 blocks.append({"type": "redacted_thinking", "data": tb["data"]})
+
+        blocks.extend(AnthropicProvider._replayable_server_tool_blocks(msg))
 
         if isinstance(content, str) and content:
             blocks.append({"type": "text", "text": content})
@@ -357,15 +397,44 @@ class AnthropicProvider(LLMProvider):
     # Tool definition conversion
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _convert_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
-        if not tools:
+    def _uses_native_web_search(self, model_name: str, tools: list[dict[str, Any]] | None) -> bool:
+        """Whether this request must declare the gateway's server-side web_search.
+
+        Mirrors the Responses-API mechanism (``native_web_search_models`` on the
+        provider spec): a matching model plus a mounted ``web_search`` function
+        tool means the gateway (Ark Agent Plan doubao, ...) runs the search
+        mid-generation and returns ``server_tool_use`` /
+        ``web_search_tool_result`` blocks — the local function schema must not
+        be sent alongside it.
+        """
+        if not self._native_web_search_models:
+            return False
+        bare = (model_name or "").strip().lower().split("/")[-1]
+        if not any(bare == pattern or bare.startswith(pattern) for pattern in self._native_web_search_models):
+            return False
+        return any(
+            ((tool.get("function") or tool).get("name") == "web_search")
+            for tool in tools or []
+            if isinstance(tool, dict)
+        )
+
+    def _convert_tools(
+        self,
+        tools: list[dict[str, Any]] | None,
+        native_web_search: bool = False,
+    ) -> list[dict[str, Any]] | None:
+        if not tools and not native_web_search:
             return None
         result = []
-        for tool in tools:
+        for tool in tools or []:
             func = tool.get("function", tool)
+            name = func.get("name", "")
+            if native_web_search and name == "web_search":
+                # Replaced by the single server-tool declaration below: the
+                # gateway executes the search and never emits a function call.
+                continue
             entry: dict[str, Any] = {
-                "name": func.get("name", ""),
+                "name": name,
                 "input_schema": func.get("parameters", {"type": "object", "properties": {}}),
             }
             desc = func.get("description")
@@ -374,7 +443,15 @@ class AnthropicProvider(LLMProvider):
             if "cache_control" in tool:
                 entry["cache_control"] = tool["cache_control"]
             result.append(entry)
-        return result
+        if native_web_search:
+            result.append(
+                {
+                    "type": "web_search_20250305",
+                    "name": "web_search",
+                    "max_uses": self._web_search_max_uses,
+                }
+            )
+        return result or None
 
     @staticmethod
     def _convert_tool_choice(
@@ -465,7 +542,10 @@ class AnthropicProvider(LLMProvider):
     ) -> dict[str, Any]:
         model_name = self._strip_prefix(model or self.default_model)
         system, anthropic_msgs = self._convert_messages(self._sanitize_empty_content(messages))
-        anthropic_tools = self._convert_tools(tools)
+        anthropic_tools = self._convert_tools(
+            tools,
+            native_web_search=self._uses_native_web_search(model_name, tools),
+        )
 
         if self._supports_prompt_caching:
             system, anthropic_msgs, anthropic_tools = self._apply_cache_control(
@@ -536,10 +616,45 @@ class AnthropicProvider(LLMProvider):
     # ------------------------------------------------------------------
 
     @staticmethod
+    def _dump_web_search_result_content(
+        content: Any,
+    ) -> tuple[list[Any], list[dict[str, str]]]:
+        """Dump a ``web_search_tool_result`` block's content to plain dicts.
+
+        Success content is a list of ``web_search_result`` objects (title/url);
+        a failed gateway search carries a ``web_search_tool_result_error``
+        object instead. Returns ``(plain_content, citations)``.
+        """
+        rows: list[Any] = []
+        citations: list[dict[str, str]] = []
+        items = content if isinstance(content, list) else [content] if content is not None else []
+        for item in items:
+            if isinstance(item, dict):
+                rows.append(item)
+                if item.get("type") == "web_search_result" and item.get("url"):
+                    citations.append({"url": item["url"], "title": item.get("title", "")})
+                continue
+            item_type = getattr(item, "type", None)
+            if item_type == "web_search_result":
+                row = {
+                    "type": "web_search_result",
+                    "title": getattr(item, "title", "") or "",
+                    "url": getattr(item, "url", "") or "",
+                }
+                rows.append(row)
+                if row["url"]:
+                    citations.append({"url": row["url"], "title": row["title"]})
+            else:
+                rows.append({"type": str(item_type or "unknown")})
+        return rows, citations
+
+    @staticmethod
     def _parse_response(response: Any) -> LLMResponse:
         content_parts: list[str] = []
         tool_calls: list[ToolCallRequest] = []
         thinking_blocks: list[dict[str, Any]] = []
+        server_blocks: list[dict[str, Any]] = []
+        citations: list[dict[str, str]] = []
 
         for block in response.content:
             if block.type == "text":
@@ -562,6 +677,31 @@ class AnthropicProvider(LLMProvider):
                 )
             elif block.type == "redacted_thinking":
                 thinking_blocks.append({"type": "redacted_thinking", "data": block.data})
+            elif block.type == "server_tool_use":
+                # The gateway ran a server-side tool (native web search) and
+                # already consumed its results before answering: preserve the
+                # blocks verbatim for replay, but do NOT synthesize a local
+                # ToolCallRequest — that would trigger a fake second loop round.
+                server_blocks.append(
+                    {
+                        "type": "server_tool_use",
+                        "id": block.id,
+                        "name": block.name,
+                        "input": block.input if isinstance(block.input, dict) else {},
+                    }
+                )
+            elif block.type == "web_search_tool_result":
+                dumped, block_citations = AnthropicProvider._dump_web_search_result_content(
+                    getattr(block, "content", None)
+                )
+                server_blocks.append(
+                    {
+                        "type": "web_search_tool_result",
+                        "tool_use_id": getattr(block, "tool_use_id", ""),
+                        "content": dumped,
+                    }
+                )
+                citations.extend(block_citations)
 
         stop_map = {
             "tool_use": "tool_calls",
@@ -590,6 +730,12 @@ class AnthropicProvider(LLMProvider):
                 "total_tokens": total_prompt + response.usage.output_tokens,
             }
 
+        provider_specific_fields: dict[str, Any] = {}
+        if server_blocks:
+            provider_specific_fields["native_output_items"] = server_blocks
+        if citations:
+            provider_specific_fields["citations"] = citations
+
         return LLMResponse(
             content="".join(content_parts) or None,
             tool_calls=tool_calls,
@@ -606,6 +752,7 @@ class AnthropicProvider(LLMProvider):
             ).strip()
             or None,
             thinking_blocks=thinking_blocks or None,
+            provider_specific_fields=provider_specific_fields or None,
         )
 
     # ------------------------------------------------------------------
