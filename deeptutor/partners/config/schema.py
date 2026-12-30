@@ -23,6 +23,21 @@ class DeliveryOverrides(Base):
         default=True,
         description="Deliver one-line tool-call hints to this channel.",
     )
+    notify_source_prefix: bool = Field(
+        default=True,
+        description=(
+            "Prepend a source header (task name) to cron deliveries forwarded "
+            "to this channel, so a scheduled push is distinguishable from a "
+            "conversational reply."
+        ),
+    )
+    contact_aliases: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Optional friendly names for channel contacts (chat_id → alias), "
+            "shown in the scheduled-task delivery picker instead of raw ids."
+        ),
+    )
 
 
 class StreamingSupport(Base):

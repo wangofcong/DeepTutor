@@ -71,6 +71,23 @@ class CronOwner:
 
 
 @dataclass
+class CronDelivery:
+    """Optional forward of a finished job's reply to a partner channel.
+
+    The *owner* still decides where the job runs; delivery only decides where
+    the reply is additionally pushed once the turn produced a final answer.
+    ``mode="notify"`` forwards the final text as a one-way notification (it
+    does not enter the partner's session); ``mode="handoff"`` is reserved for
+    a future variant that runs the due message as a partner turn.
+    """
+
+    partner_id: str
+    channel: str = ""  # "" = the partner's web surface
+    chat_id: str = ""  # recipient within that channel (e.g. a weixin user id)
+    mode: str = "notify"
+
+
+@dataclass
 class CronRunRecord:
     run_at_ms: int
     status: str  # "ok" | "error" | "skipped"
@@ -98,11 +115,14 @@ class CronJob:
     delete_after_run: bool = False
     created_at_ms: int = 0
     state: CronJobState = field(default_factory=CronJobState)
+    delivery: CronDelivery | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "CronJob":
         state = dict(data.get("state") or {})
         state["run_history"] = [CronRunRecord(**record) for record in state.get("run_history", [])]
+        delivery_raw = data.get("delivery")
+        delivery = CronDelivery(**delivery_raw) if isinstance(delivery_raw, dict) else None
         return cls(
             id=str(data["id"]),
             name=str(data.get("name") or ""),
@@ -113,6 +133,7 @@ class CronJob:
             delete_after_run=bool(data.get("delete_after_run", False)),
             created_at_ms=int(data.get("created_at_ms", 0)),
             state=CronJobState(**state),
+            delivery=delivery,
         )
 
 
@@ -240,6 +261,7 @@ class CronService:
         schedule: CronSchedule,
         owner: CronOwner,
         delete_after_run: bool | None = None,
+        delivery: CronDelivery | None = None,
     ) -> CronJob:
         self._load()
         validate_schedule(schedule)
@@ -256,6 +278,7 @@ class CronService:
                 delete_after_run if delete_after_run is not None else schedule.kind == "at"
             ),
             created_at_ms=_now_ms(),
+            delivery=delivery,
         )
         job.state.next_run_at_ms = compute_next_run(schedule, _now_ms())
         self._jobs[job.id] = job
@@ -272,6 +295,7 @@ class CronService:
         schedule: CronSchedule,
         owner_key: str,
         session_key: str,
+        delivery: CronDelivery | None = None,
     ) -> None:
         if not name.strip() or not message.strip():
             raise ValueError("Task name and description are required.")
@@ -286,6 +310,7 @@ class CronService:
             ):
                 raise KeyError(job_id)
             job.name, job.message = name.strip(), message.strip()
+            job.delivery = delivery
             if job.schedule != schedule:
                 job.schedule = schedule
                 job.delete_after_run = schedule.kind == "at"
@@ -468,6 +493,7 @@ def get_cron_service() -> CronService:
 
 
 __all__ = [
+    "CronDelivery",
     "CronJob",
     "CronOwner",
     "CronSchedule",

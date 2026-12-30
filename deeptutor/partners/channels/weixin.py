@@ -149,6 +149,54 @@ class WeixinChannel(BaseChannel):
     def default_config(cls) -> dict[str, Any]:
         return WeixinConfig().model_dump(by_alias=True)
 
+    @classmethod
+    def known_contacts(cls, partner_id: str) -> list[dict[str, Any]]:
+        """Known WeChat contacts: everyone who has messaged this partner.
+
+        WeChat cannot be pushed cold — sending needs a context_token that only
+        exists for users who have messaged the bot before — so this list is by
+        construction exactly the set of pushable recipients. Read straight
+        from the on-disk state so it also works while the partner is stopped.
+        Aliases come from the channel config's ``contact_aliases`` map.
+        """
+        from deeptutor.partners.config.paths import get_partner_channel_dir
+
+        state_file = get_partner_channel_dir(partner_id, cls.name) / "account.json"
+        if not state_file.exists():
+            return []
+        try:
+            data = json.loads(state_file.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            logger.warning("Could not read WeChat state for {}", partner_id)
+            return []
+        tokens = data.get("context_tokens") or {}
+        token_ats = data.get("context_token_at") or {}
+        aliases = cls.contact_aliases(partner_id)
+        contacts: list[dict[str, Any]] = []
+        for user_id, token in tokens.items():
+            user_id = str(user_id).strip()
+            if not user_id or not str(token).strip():
+                continue
+            contacts.append(
+                {
+                    "id": user_id,
+                    "alias": aliases.get(user_id, ""),
+                    "last_active_ms": int(float(token_ats.get(user_id, 0)) * 1000) or None,
+                }
+            )
+        contacts.sort(key=lambda c: c["last_active_ms"] or 0, reverse=True)
+        return contacts
+
+    @classmethod
+    def contact_aliases(cls, partner_id: str) -> dict[str, str]:
+        from deeptutor.services.partners.manager import get_partner_manager
+
+        config = get_partner_manager().load_config(partner_id)
+        raw = ((config.channels.get(cls.name) if config else {}) or {}).get("contact_aliases")
+        if not isinstance(raw, dict):
+            return {}
+        return {str(k): str(v) for k, v in raw.items() if str(k).strip() and str(v).strip()}
+
     def __init__(self, config: Any, bus: MessageBus):
         if isinstance(config, dict):
             config = WeixinConfig.model_validate(config)
@@ -215,6 +263,13 @@ class WeixinChannel(BaseChannel):
                 }
             else:
                 self._context_tokens = {}
+            token_ats = data.get("context_token_at", {})
+            if isinstance(token_ats, dict):
+                self._context_token_at = {
+                    str(user_id): float(at)
+                    for user_id, at in token_ats.items()
+                    if user_id and at
+                }
             typing_tickets = data.get("typing_tickets", {})
             if isinstance(typing_tickets, dict):
                 self._typing_tickets = {
@@ -239,6 +294,7 @@ class WeixinChannel(BaseChannel):
                 "token": self._token,
                 "get_updates_buf": self._get_updates_buf,
                 "context_tokens": self._context_tokens,
+                "context_token_at": self._context_token_at,
                 "typing_tickets": self._typing_tickets,
                 "base_url": self.config.base_url,
             }

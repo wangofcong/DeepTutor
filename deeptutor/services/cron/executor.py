@@ -36,6 +36,103 @@ def _notification_text(text: str, *, limit: int = 240) -> str:
     return compact[: limit - 1].rstrip() + "…"
 
 
+async def _forward_delivery(job: CronJob, final_text: str) -> str | None:
+    """Push the finished reply to the job's optional delivery target.
+
+    Returns ``None`` on success or when no delivery is configured; a non-empty
+    string is a human-readable failure reason. This is a one-way notification:
+    the text never enters the target partner's session history.
+    """
+    from deeptutor.services.partners import get_partner_manager
+
+    delivery = job.delivery
+    if delivery is None or not delivery.partner_id:
+        return None
+    if delivery.mode != "notify":
+        return f"unsupported delivery mode {delivery.mode!r}"
+    if not final_text.strip():
+        return None
+
+    manager = get_partner_manager()
+    instance = manager.get_partner(delivery.partner_id)
+    if not instance or not instance.running:
+        return f"delivery target partner {delivery.partner_id!r} is not running"
+
+    channel_name = delivery.channel or "web"
+    channel = (instance.channel_manager.channels or {}).get(channel_name) if instance.channel_manager else None
+    if channel is None:
+        return f"channel {channel_name!r} is not enabled on partner {delivery.partner_id!r}"
+    if channel_name == "web":
+        # The web surface reads turns from the partner's session, so a bare
+        # notification with nowhere to land would only confuse it.
+        return None
+
+    chat_id = delivery.chat_id or await _resolve_sole_contact(channel, delivery.partner_id)
+    if not chat_id:
+        return (
+            f"no recipient for channel {channel_name!r} — pick one from the "
+            "partner's known contacts"
+        )
+
+    # A partner-owned job that already rode this channel+chat must not be
+    # sent twice; chat- and web-owned jobs always forward.
+    if (
+        job.owner.kind == "partner"
+        and (job.owner.channel or "web") == channel_name
+        and job.owner.chat_id == chat_id
+    ):
+        return None
+
+    content = final_text
+    notify_prefix = getattr(channel.config, "notify_source_prefix", True)
+    if notify_prefix:
+        content = f"⏰ {job.name}\n\n{content}"
+
+    from deeptutor.partners.bus.events import OutboundMessage
+
+    msg = OutboundMessage(
+        channel=channel_name,
+        chat_id=chat_id,
+        content=content,
+        metadata={
+            "_cron_job_id": job.id,
+            "_scheduled_description": job.message,
+            "_cron_forwarded": True,
+        },
+    )
+    send = getattr(instance.channel_manager, "send_with_retry", None)
+    if send is None:
+        from deeptutor.partners.channels.base import deliver_outbound
+
+        send = lambda channel_obj, msg_obj: deliver_outbound(channel_obj, msg_obj)  # noqa: E731
+    try:
+        await send(channel, msg)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Cron delivery for job %s to %s/%s failed", job.id, delivery.partner_id, channel_name)
+        return f"{type(exc).__name__}: {exc}"
+    return None
+
+
+async def _resolve_sole_contact(channel: Any, partner_id: str) -> str:
+    """When no recipient was pinned, accept the channel's only known contact.
+
+    Asking the model or UI to name a recipient for a one-contact channel is
+    busywork; anything ambiguous (zero or several contacts) stays an error.
+    """
+    known = getattr(type(channel), "known_contacts", None)
+    if known is None:
+        return ""
+    try:
+        contacts = known(partner_id) or []
+    except Exception:  # noqa: BLE001
+        logger.debug("known_contacts lookup failed for %s", partner_id, exc_info=True)
+        return ""
+    ids = [str(c.get("id") or "") for c in contacts if str(c.get("id") or "").strip()]
+    if len(ids) == 1:
+        return ids[0]
+    return ""
+
+
 async def _maybe_send_desktop_notification(job: CronJob, text: str) -> None:
     """Best-effort local desktop notification for interactive reminders.
 
@@ -123,6 +220,9 @@ async def _execute_partner_job(job: CronJob) -> tuple[str, str | None]:
             )
         )
     await _maybe_send_desktop_notification(job, final)
+    forward_error = await _forward_delivery(job, final)
+    if forward_error:
+        return "error", f"delivered to the original surface but forward failed: {forward_error}"
     return "ok", None
 
 
@@ -211,6 +311,9 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
         metadata={"cron_job_id": job.id},
     )
     await _maybe_send_desktop_notification(job, final_text)
+    forward_error = await _forward_delivery(job, final_text)
+    if forward_error:
+        return "error", f"delivered to the chat but forward failed: {forward_error}"
     return "ok", None
 
 

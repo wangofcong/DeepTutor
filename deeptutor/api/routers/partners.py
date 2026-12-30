@@ -794,6 +794,30 @@ async def poll_weixin_qr(partner_id: str, session_id: str):
     return await weixin_onboarding.poll_login(partner_id, session_id)
 
 
+@router.get("/{partner_id}/channels/{channel}/contacts", dependencies=_MANAGEABLE)
+async def list_channel_contacts(partner_id: str, channel: str):
+    """Known contacts on a channel — the set of pushable recipients.
+
+    Only contacts the channel can actually deliver to are listed (e.g. WeChat
+    users whose context tokens exist). Used by the scheduled-task delivery
+    picker; aliases come from the channel's ``contact_aliases`` config.
+    """
+    from deeptutor.partners.channels.registry import (
+        NotAChannelModule,
+        load_channel_class,
+    )
+
+    try:
+        channel_cls = load_channel_class(channel)
+    except ImportError as exc:
+        raise HTTPException(404, f"Channel '{channel}' is not available: {exc}") from exc
+    except NotAChannelModule as exc:
+        raise HTTPException(404, f"Unknown channel '{channel}'.") from exc
+    known = getattr(channel_cls, "known_contacts", None)
+    contacts = known(partner_id) if callable(known) else []
+    return {"channel": channel, "contacts": contacts}
+
+
 @router.get("/tool-options")
 async def tool_options():
     """The configurable tool surface for a partner.
@@ -1470,10 +1494,46 @@ class PartnerScheduleBody(BaseModel):
     tz: str | None = None
 
 
+class PartnerDeliveryBody(BaseModel):
+    partner_id: str = Field(min_length=1)
+    channel: str = ""
+    chat_id: str = ""
+    mode: str = "notify"
+
+
 class PartnerTaskBody(BaseModel):
     name: str = Field(min_length=1)
     message: str = Field(min_length=1)
     schedule: PartnerScheduleBody
+    delivery: PartnerDeliveryBody | None = None
+
+
+def _validated_delivery(delivery: PartnerDeliveryBody | None) -> "CronDelivery | None":
+    """Translate the request body into a ``CronDelivery``, rejecting targets
+    that can never deliver (unknown partner, disabled channel, unknown mode)."""
+    from deeptutor.services.cron.service import CronDelivery
+
+    if delivery is None or not delivery.partner_id.strip():
+        return None
+    partner_id = delivery.partner_id.strip()
+    channel = (delivery.channel or "").strip()
+    if delivery.mode != "notify":
+        raise HTTPException(422, f"Unsupported delivery mode {delivery.mode!r}.")
+    config = get_partner_manager().load_config(partner_id)
+    if config is None:
+        raise HTTPException(422, f"Delivery target partner '{partner_id}' does not exist.")
+    if channel and channel != "web":
+        entry = config.channels.get(channel)
+        if not isinstance(entry, dict) or entry.get("enabled") is False:
+            raise HTTPException(
+                422, f"Channel '{channel}' is not enabled on partner '{partner_id}'."
+            )
+    return CronDelivery(
+        partner_id=partner_id,
+        channel=channel,
+        chat_id=(delivery.chat_id or "").strip(),
+        mode=delivery.mode,
+    )
 
 
 def _partner_task_service(partner_id: str, session_key: str):
@@ -1493,6 +1553,8 @@ def _partner_task_service(partner_id: str, session_key: str):
 
 @router.get("/{partner_id}/scheduled-tasks/{job_id}", dependencies=_MANAGEABLE)
 async def get_partner_task(partner_id: str, session_key: str, job_id: str):
+    from dataclasses import asdict
+
     job = _partner_task_service(partner_id, session_key).get_job(job_id)
     if (
         not job
@@ -1501,7 +1563,12 @@ async def get_partner_task(partner_id: str, session_key: str, job_id: str):
         or job.owner.session_key != session_key
     ):
         return None
-    return {"name": job.name, "message": job.message, "schedule": job.schedule}
+    return {
+        "name": job.name,
+        "message": job.message,
+        "schedule": job.schedule,
+        "delivery": asdict(job.delivery) if job.delivery else None,
+    }
 
 
 @router.put("/{partner_id}/scheduled-tasks/{job_id}", dependencies=_MANAGEABLE)
@@ -1519,6 +1586,7 @@ async def edit_partner_task(
             schedule=CronSchedule(**payload.schedule.model_dump()),
             owner_key=f"partner:{partner_id}",
             session_key=session_key,
+            delivery=_validated_delivery(payload.delivery),
         )
     except KeyError as exc:
         raise HTTPException(404, "Scheduled task no longer exists.") from exc
@@ -1545,6 +1613,7 @@ async def schedule_partner_task(partner_id: str, session_key: str, payload: Part
             message=payload.message,
             schedule=CronSchedule(**payload.schedule.model_dump()),
             owner=owner,
+            delivery=_validated_delivery(payload.delivery),
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc

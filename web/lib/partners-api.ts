@@ -556,6 +556,13 @@ export async function getPartnerHistoryPage(
   );
 }
 
+export interface PartnerTaskDelivery {
+  partner_id: string;
+  channel: string;
+  chat_id: string;
+  mode: string;
+}
+
 export interface PartnerTask {
   name: string;
   message: string;
@@ -566,6 +573,28 @@ export interface PartnerTask {
     expr?: string | null;
     tz?: string | null;
   };
+  /** Optional forward of the finished reply to a partner channel. */
+  delivery?: PartnerTaskDelivery | null;
+}
+
+export interface PartnerChannelContact {
+  id: string;
+  alias: string;
+  last_active_ms: number | null;
+}
+
+export async function getPartnerChannelContacts(
+  partnerId: string,
+  channel: string,
+): Promise<{ channel: string; contacts: PartnerChannelContact[] }> {
+  return json(
+    await apiFetch(
+      apiUrl(
+        `/api/partners/${encodeURIComponent(partnerId)}/channels/${encodeURIComponent(channel)}/contacts`
+      ),
+      { cache: "no-store" },
+    )
+  );
 }
 
 function partnerTaskUrl(partnerId: string, sessionKey: string, id?: string) {

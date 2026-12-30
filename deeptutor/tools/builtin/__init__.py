@@ -2660,6 +2660,36 @@ class CronTool(_PromptHintsMixin, BaseTool):
                     required=False,
                 ),
                 ToolParameter(
+                    name="notify_partner",
+                    type="string",
+                    description=(
+                        "schedule: also send the result to a partner (id or display "
+                        "name) as a notification, e.g. the partner whose WeChat the "
+                        "user wants to be notified on. The result still lands in "
+                        "this conversation."
+                    ),
+                    required=False,
+                ),
+                ToolParameter(
+                    name="notify_channel",
+                    type="string",
+                    description=(
+                        "schedule: which of the notify partner's channels receives "
+                        "the copy, e.g. 'weixin'. Optional; defaults to the "
+                        "partner's web surface when omitted."
+                    ),
+                    required=False,
+                ),
+                ToolParameter(
+                    name="notify_chat",
+                    type="string",
+                    description=(
+                        "schedule: recipient id on the notify channel. Optional — "
+                        "with a single known contact it is filled in automatically."
+                    ),
+                    required=False,
+                ),
+                ToolParameter(
                     name="job_id",
                     type="string",
                     description="cancel: id of the task to remove (from action='list').",

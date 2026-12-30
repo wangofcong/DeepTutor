@@ -6,7 +6,15 @@ import { Button } from '@/shared/ui/Button'
 import { NumberField } from '@/shared/ui/number-field/number-field'
 import { Field } from '@/shared/ui/Field'
 import { Dialog } from '@/shared/ui/Dialog'
-import { getPartnerTask, savePartnerTask, type PartnerTask } from '@/lib/partners-api'
+import {
+  getPartnerChannelContacts,
+  getPartnerTask,
+  listPartners,
+  savePartnerTask,
+  type PartnerChannelContact,
+  type PartnerTask,
+  type PartnerTaskDelivery,
+} from '@/lib/partners-api'
 
 const control = 'rounded-lg focus:outline-none focus-visible:bg-[var(--secondary)]'
 const field = `w-full rounded-xl border border-border bg-transparent px-4 py-3 ${control}`
@@ -78,6 +86,86 @@ export function PartnerTaskEditor({
   const [validationTime, setValidationTime] = useState(Date.now)
   const [amount, setAmount] = useState(1)
   const [unit, setUnit] = useState(3600)
+  // Delivery forward: which partner (and channel/contact) also receives the
+  // finished reply. Empty partner id means "no forward". Channel/contact
+  // resets happen in the select handlers (event-driven), not in effects.
+  const [deliveryPartnerId, setDeliveryPartnerId] = useState('')
+  const [deliveryChannel, setDeliveryChannel] = useState('')
+  const [contacts, setContacts] = useState<PartnerChannelContact[]>([])
+  const [deliveryChatId, setDeliveryChatId] = useState('')
+  const [originalDelivery, setOriginalDelivery] = useState<PartnerTaskDelivery | null>(null)
+  const [partners, setPartners] = useState<{ id: string; name: string; channels: string[] }[]>([])
+  const deliveryChannels = partners.find(p => p.id === deliveryPartnerId)?.channels ?? []
+  const restoreChannel =
+    deliveryPartnerId && deliveryPartnerId === originalDelivery?.partner_id
+      ? originalDelivery.channel
+      : ''
+  const channelOptions =
+    restoreChannel && !deliveryChannels.includes(restoreChannel)
+      ? [...deliveryChannels, restoreChannel]
+      : deliveryChannels
+
+  useEffect(() => {
+    if (!ready) return
+    let active = true
+    listPartners()
+      .then(list => {
+        if (!active) return
+        setPartners(
+          list
+            .filter(p => p.partner_id && p.partner_id !== partnerId)
+            .map(p => ({
+              id: p.partner_id,
+              name: p.name || p.partner_id,
+              channels: Array.isArray(p.channels) ? p.channels : [],
+            }))
+        )
+      })
+      .catch(() => {
+        /* The picker stays empty; scheduling without a forward still works. */
+      })
+    return () => {
+      active = false
+    }
+  }, [ready, partnerId])
+
+  useEffect(() => {
+    if (!deliveryPartnerId || !deliveryChannel) return
+    let active = true
+    getPartnerChannelContacts(deliveryPartnerId, deliveryChannel)
+      .then(res => {
+        if (!active) return
+        setContacts(res.contacts)
+        setDeliveryChatId(current =>
+          current || (res.contacts.length === 1 ? res.contacts[0].id : '')
+        )
+      })
+      .catch(() => {
+        if (active) setContacts([])
+      })
+    return () => {
+      active = false
+    }
+  }, [deliveryPartnerId, deliveryChannel])
+
+  function chooseDeliveryPartner(id: string) {
+    setDeliveryPartnerId(id)
+    setContacts([])
+    if (id && id === originalDelivery?.partner_id) {
+      // Restoring a saved task: keep its channel/contact.
+      setDeliveryChannel(originalDelivery.channel)
+      setDeliveryChatId(originalDelivery.chat_id || '')
+    } else {
+      setDeliveryChannel('')
+      setDeliveryChatId('')
+    }
+  }
+
+  function chooseDeliveryChannel(name: string) {
+    setDeliveryChannel(name)
+    setContacts([])
+    setDeliveryChatId('')
+  }
 
   useEffect(() => {
     if (!jobId) return
@@ -95,6 +183,12 @@ export function PartnerTaskEditor({
           const scale = seconds % 3600 === 0 ? 3600 : seconds % 60 === 0 ? 60 : 1
           setUnit(scale)
           setAmount(seconds / scale)
+          if (task.delivery?.partner_id) {
+            setOriginalDelivery(task.delivery)
+            setDeliveryPartnerId(task.delivery.partner_id)
+            setDeliveryChannel(task.delivery.channel || '')
+            setDeliveryChatId(task.delivery.chat_id || '')
+          }
         }
         setReady(true)
       })
@@ -121,13 +215,30 @@ export function PartnerTaskEditor({
       : kind === 'every'
         ? { kind, every_seconds: seconds }
         : original!.schedule
+  const delivery: PartnerTaskDelivery | null = deliveryPartnerId
+    ? {
+        partner_id: deliveryPartnerId,
+        channel: deliveryChannel,
+        chat_id: deliveryChatId,
+        mode: 'notify',
+      }
+    : null
+  const deliveryUnchanged =
+    (originalDelivery ?? null) === null && delivery === null
+      ? true
+      : !!originalDelivery &&
+        !!delivery &&
+        originalDelivery.partner_id === delivery.partner_id &&
+        (originalDelivery.channel || '') === delivery.channel &&
+        (originalDelivery.chat_id || '') === delivery.chat_id
   const unchanged =
     original &&
     original.name === name.trim() &&
     original.message === message.trim() &&
     Object.entries(schedule).every(
       ([key, value]) => original.schedule[key as keyof typeof schedule] === value
-    )
+    ) &&
+    deliveryUnchanged
   const valid =
     name.trim() &&
     message.trim() &&
@@ -135,7 +246,11 @@ export function PartnerTaskEditor({
       ? at && at > validationTime
       : kind === 'every'
         ? Number.isSafeInteger(seconds) && seconds >= 30
-        : original?.schedule.kind === 'cron')
+        : original?.schedule.kind === 'cron') &&
+    (!deliveryPartnerId ||
+      !deliveryChannel ||
+      contacts.length <= 1 ||
+      (contacts.length > 1 && !!deliveryChatId))
 
   async function save() {
     if (!ready || saving || !valid || unchanged) return
@@ -150,7 +265,7 @@ export function PartnerTaskEditor({
       const result = await savePartnerTask(
         partnerId,
         sessionKey,
-        { name: name.trim(), message: message.trim(), schedule },
+        { name: name.trim(), message: message.trim(), schedule, delivery },
         original ? jobId : undefined
       )
       onSaved(result.id)
@@ -259,6 +374,63 @@ export function PartnerTaskEditor({
                 <span>{t('Runs in')}</span>
                 <span>{partnerName}</span>
               </div>
+              <div className={row}>
+                <span className="whitespace-nowrap">{t('Also deliver result to')}</span>
+                <select
+                  aria-label={t('Also deliver result to')}
+                  className={`${control} max-w-[60%] rounded-lg bg-transparent px-2 py-1.5 text-right text-sm`}
+                  value={deliveryPartnerId}
+                  onChange={e => chooseDeliveryPartner(e.target.value)}
+                >
+                  <option value="">{t('Nowhere (original surface only)')}</option>
+                  {partners.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {deliveryPartnerId && deliveryChannels.length > 0 && (
+                <div className={row}>
+                  <span className="whitespace-nowrap">{t('Channel')}</span>
+                  <select
+                    aria-label={t('Channel')}
+                    className={`${control} max-w-[60%] rounded-lg bg-transparent px-2 py-1.5 text-right text-sm`}
+                    value={deliveryChannel}
+                    onChange={e => setDeliveryChannel(e.target.value)}
+                  >
+                    <option value="">{t('Web chat')}</option>
+                    {channelOptions.map(name => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {deliveryPartnerId && deliveryChannel && contacts.length > 1 && (
+                <div className={row}>
+                  <span className="whitespace-nowrap">{t('Recipient')}</span>
+                  <select
+                    aria-label={t('Recipient')}
+                    className={`${control} max-w-[60%] rounded-lg bg-transparent px-2 py-1.5 text-right text-sm`}
+                    value={deliveryChatId}
+                    onChange={e => setDeliveryChatId(e.target.value)}
+                  >
+                    <option value="">{t('Choose a recipient')}</option>
+                    {contacts.map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.alias || c.id}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {deliveryPartnerId && deliveryChannel && contacts.length === 0 && (
+                <p className="px-4 py-3 text-[var(--muted-foreground)]">
+                  {t('No known contacts on this channel yet — message the partner there once first.')}
+                </p>
+              )}
             </div>
           </details>
         </fieldset>

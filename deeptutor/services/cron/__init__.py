@@ -2,6 +2,7 @@
 
 from deeptutor.services.cron.repository import CronRepository, SQLiteCronRepository
 from deeptutor.services.cron.service import (
+    CronDelivery,
     CronJob,
     CronOwner,
     CronSchedule,
@@ -12,6 +13,7 @@ from deeptutor.services.cron.service import (
 )
 
 __all__ = [
+    "CronDelivery",
     "CronJob",
     "CronOwner",
     "CronRepository",

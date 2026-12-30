@@ -263,3 +263,140 @@ class TestExecutorRouting:
 
 async def _noop_notify(*_args, **_kwargs):
     return None
+
+
+class TestDeliveryForward:
+    """notify_partner: resolution, permissions and recipient auto-fill."""
+
+    def _patch_manager(self, monkeypatch):
+        from deeptutor.services.partners.manager import PartnerConfig
+
+        class FakeManager:
+            def list_partners(self):
+                return [
+                    {"partner_id": "ada", "name": "Ada", "channels": ["weixin"]},
+                    {"partner_id": "bot2", "name": "Second", "channels": []},
+                ]
+
+            def load_config(self, partner_id):
+                if partner_id == "ada":
+                    cfg = PartnerConfig(name="Ada")
+                    cfg.channels = {"weixin": {"enabled": True}}
+                    return cfg
+                return None
+
+        # ``_resolve_delivery`` imports ``get_partner_manager`` from the
+        # package at call time, so patch the package attribute.
+        import deeptutor.services.partners as partners_pkg
+
+        manager = FakeManager()
+        monkeypatch.setattr(partners_pkg, "get_partner_manager", lambda: manager)
+        return manager
+
+    def test_resolves_partner_by_name(self, cron_service, monkeypatch):
+        self._patch_manager(monkeypatch)
+        outcome = run_cron_action(
+            {
+                "action": "schedule",
+                "message": "ping",
+                "every_seconds": 60,
+                "_cron_owner": {"kind": "chat", "user_id": "u", "is_admin": True},
+                "notify_partner": "Ada",
+            }
+        )
+        assert outcome.ok, outcome.text
+        job = cron_service.get_job(outcome.meta["job_id"])
+        assert job.delivery.partner_id == "ada"
+        assert "copy sent to ada" in outcome.text
+
+    def test_unknown_partner_lists_candidates(self, cron_service, monkeypatch):
+        self._patch_manager(monkeypatch)
+        outcome = run_cron_action(
+            {
+                "action": "schedule",
+                "message": "ping",
+                "every_seconds": 60,
+                "_cron_owner": {"kind": "chat", "user_id": "u", "is_admin": True},
+                "notify_partner": "ghost",
+            }
+        )
+        assert outcome.ok is False
+        assert "no partner matches" in outcome.text and "ada" in outcome.text
+
+    def test_non_admin_cannot_target_foreign_partner(self, cron_service, monkeypatch):
+        manager = self._patch_manager(monkeypatch)
+
+        def load_config(partner_id):
+            if partner_id == "ada":
+                from deeptutor.services.partners.manager import PartnerConfig
+
+                cfg = PartnerConfig(name="Ada")
+                cfg.owner_id = "someone-else"
+                cfg.channels = {"weixin": {"enabled": True}}
+                return cfg
+            return None
+
+        monkeypatch.setattr(manager, "load_config", load_config)
+        outcome = run_cron_action(
+            {
+                "action": "schedule",
+                "message": "ping",
+                "every_seconds": 60,
+                "_cron_owner": {"kind": "chat", "user_id": "u", "is_admin": False},
+                "notify_partner": "ada",
+            }
+        )
+        assert outcome.ok is False
+        assert "another user" in outcome.text
+
+    def test_sole_contact_autofills_recipient(self, cron_service, monkeypatch):
+        self._patch_manager(monkeypatch)
+
+        from deeptutor.partners.channels.weixin import WeixinChannel
+
+        monkeypatch.setattr(
+            WeixinChannel,
+            "known_contacts",
+            classmethod(lambda cls, partner_id: [{"id": "wxid_1", "alias": "Frank", "last_active_ms": 5}]),
+        )
+        outcome = run_cron_action(
+            {
+                "action": "schedule",
+                "message": "ping",
+                "every_seconds": 60,
+                "_cron_owner": {"kind": "chat", "user_id": "u", "is_admin": True},
+                "notify_partner": "ada",
+                "notify_channel": "weixin",
+            }
+        )
+        assert outcome.ok, outcome.text
+        job = cron_service.get_job(outcome.meta["job_id"])
+        assert job.delivery.chat_id == "wxid_1"
+
+    def test_ambiguous_contacts_require_explicit_chat_id(self, cron_service, monkeypatch):
+        self._patch_manager(monkeypatch)
+
+        from deeptutor.partners.channels.weixin import WeixinChannel
+
+        monkeypatch.setattr(
+            WeixinChannel,
+            "known_contacts",
+            classmethod(
+                lambda cls, partner_id: [
+                    {"id": "a", "alias": "", "last_active_ms": 2},
+                    {"id": "b", "alias": "", "last_active_ms": 1},
+                ]
+            ),
+        )
+        outcome = run_cron_action(
+            {
+                "action": "schedule",
+                "message": "ping",
+                "every_seconds": 60,
+                "_cron_owner": {"kind": "chat", "user_id": "u", "is_admin": True},
+                "notify_partner": "ada",
+                "notify_channel": "weixin",
+            }
+        )
+        assert outcome.ok is False
+        assert "notify_chat" in outcome.text
