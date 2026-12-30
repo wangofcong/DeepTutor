@@ -30,11 +30,6 @@ import {
   type ReaderActionPayload,
 } from "@/lib/reading-reader-action";
 import { scopedUrl } from "@/lib/workspace-scope";
-import {
-  elementBounds,
-  getDesktopWeread,
-} from "@/lib/desktop-weread";
-import { parseWereadUrl } from "@/lib/weread-api";
 import { citationTargetFromHref, readingPassageHref } from "@/lib/reading-citations";
 import {
   fetchExport,
@@ -60,6 +55,7 @@ import {
   useReadingActions,
   type ReadingActionEntry,
 } from "./reading-actions-context";
+import { useWereadReaderBridge } from "./useWereadReaderBridge";
 import {
   useWorkspaceMenuSection,
   type WorkspaceMenuItem,
@@ -125,12 +121,12 @@ function WereadEmptyUnit({
   material,
   desktopAvailable = false,
   opening = false,
-  onOpenEmbedded,
+  onOpenWeread,
 }: {
   material: MaterialDetail;
   desktopAvailable?: boolean;
   opening?: boolean;
-  onOpenEmbedded?: () => void;
+  onOpenWeread?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -145,10 +141,10 @@ function WereadEmptyUnit({
           "You have not quoted this chapter yet. Read it in WeRead, then quote the passages you want to discuss.",
         )}
       </p>
-      {desktopAvailable && onOpenEmbedded ? (
+      {desktopAvailable && onOpenWeread ? (
         <button
           type="button"
-          onClick={onOpenEmbedded}
+          onClick={onOpenWeread}
           disabled={opening}
           className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 text-[12px] font-semibold text-[var(--primary-foreground)] transition hover:opacity-90 disabled:opacity-60"
         >
@@ -329,159 +325,18 @@ export function ReaderPane({
     new Set(),
   );
   const readerBodyRef = useRef<HTMLDivElement | null>(null);
-  const embeddedWereadUrlRef = useRef<string | null>(null);
-  const [desktopWereadAvailable, setDesktopWereadAvailable] = useState(false);
-  const [embeddedWereadOpen, setEmbeddedWereadOpen] = useState(false);
-  const [wereadOpening, setWereadOpening] = useState(false);
-
-  useEffect(() => {
-    const bridge = getDesktopWeread();
-    if (!bridge) return;
-    setDesktopWereadAvailable(true);
-    let active = true;
-    bridge.onState((state) => {
-      if (!active) return;
-      if (!state?.open) {
-        setEmbeddedWereadOpen(false);
-        setWereadOpening(false);
-      }
-    });
-    return () => {
-      active = false;
-      bridge.offState();
-      bridge.offQuoted?.();
-      void bridge.close().catch(() => {});
-    };
-  }, []);
-
-  // A passage quoted from the embedded reader's toolbar lands in the reading
-  // companion exactly like a selection made in the page.
-  useEffect(() => {
-    const bridge = getDesktopWeread();
-    if (!bridge?.onQuoted) return;
-    bridge.onQuoted((quoted) => {
-      const quote = String(quoted?.quote ?? "").trim();
-      if (!quote) return;
-      window.dispatchEvent(
-        new CustomEvent(READER_ASK_EVENT, {
-          detail: {
-            quote,
-            locator: currentLocator,
-            unit: material?.unit,
-          },
-        }),
-      );
-    });
-    return () => bridge.offQuoted?.();
-  }, [currentLocator, material?.unit]);
-
-  const closeEmbeddedWeread = useCallback(() => {
-    setEmbeddedWereadOpen(false);
-    embeddedWereadUrlRef.current = null;
-    const bridge = getDesktopWeread();
-    if (bridge) void bridge.close().catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (!embeddedWereadOpen) return;
-    const bridge = getDesktopWeread();
-    const element = readerBodyRef.current;
-    if (!bridge || !element) return;
-    const sync = () => {
-      const bounds = elementBounds(element);
-      if (bounds) bridge.setBounds(bounds);
-    };
-    let frame = 0;
-    let settleFrame = 0;
-    const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        sync();
-        // Layout transitions (fullscreen learning, panel toggles, companion
-        // resizing) can settle a frame later; re-measure after paint so the
-        // native reader never covers the AI companion column.
-        cancelAnimationFrame(settleFrame);
-        settleFrame = requestAnimationFrame(sync);
-      });
-    };
-    sync();
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(schedule);
-    observer?.observe(element);
-    const desk = element.closest<HTMLElement>("[data-reading-workspace]");
-    const mutations =
-      typeof MutationObserver === "undefined" || !desk
-        ? null
-        : new MutationObserver(schedule);
-    if (mutations && desk) {
-      mutations.observe(desk, {
-        attributes: true,
-        attributeFilter: ["data-learning", "class", "style"],
-        subtree: true,
-      });
-    }
-    window.addEventListener("resize", schedule);
-    window.addEventListener("dt:reading-layout", schedule);
-    return () => {
-      cancelAnimationFrame(frame);
-      cancelAnimationFrame(settleFrame);
-      observer?.disconnect();
-      mutations?.disconnect();
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("dt:reading-layout", schedule);
-    };
-  }, [embeddedWereadOpen]);
-
-  useEffect(() => {
-    if (!embeddedWereadOpen) return;
-    if (
-      material?.source_kind === "weread" &&
-      material.source_url &&
-      material.source_url === embeddedWereadUrlRef.current
-    ) {
-      return;
-    }
-    closeEmbeddedWeread();
-  }, [closeEmbeddedWeread, embeddedWereadOpen, material]);
-
-  const openEmbeddedWeread = useCallback(async () => {
-    if (wereadOpening || !material?.source_url) return;
-    const bridge = getDesktopWeread();
-    if (!bridge) return;
-    const bounds = elementBounds(readerBodyRef.current);
-    if (!bounds) {
-      setError(t("Could not open the embedded WeRead reader."));
-      return;
-    }
-    setWereadOpening(true);
-    try {
-      const result = await bridge.open({
-        url: material.source_url,
-        bookId: parseWereadUrl(material.source_url) ?? undefined,
-        bounds,
-      });
-      if (!result?.ok) {
-        setError(
-          result?.error === "desktop_bridge_disabled"
-            ? t("The desktop WeRead reader is disabled. Enable it in WeRead settings.")
-            : t("Could not open the embedded WeRead reader."),
-        );
-        setEmbeddedWereadOpen(false);
-        embeddedWereadUrlRef.current = null;
-        return;
-      }
-      embeddedWereadUrlRef.current = material.source_url;
-      const desk = readerBodyRef.current?.closest<HTMLElement>("[data-reading-workspace]");
-      bridge.setFullscreen?.(desk?.getAttribute("data-learning") === "true");
-      setEmbeddedWereadOpen(true);
-    } catch {
-      setError(t("Could not open the embedded WeRead reader."));
-    } finally {
-      setWereadOpening(false);
-    }
-  }, [material, setError, t, wereadOpening]);
+  const {
+    available: desktopWereadAvailable,
+    open: wereadReaderOpen,
+    opening: wereadOpening,
+    openReader: openWereadReader,
+  } = useWereadReaderBridge({
+    material,
+    readerBodyRef,
+    currentLocator,
+    onError: setError,
+    t,
+  });
 
   useEffect(() => {
     if (!showMoreTools) return;
@@ -1149,7 +1004,7 @@ export function ReaderPane({
         key: "weread-reader",
         icon: BookOpen,
         label: t("Read in WeRead"),
-        onSelect: () => void openEmbeddedWeread(),
+        onSelect: () => void openWereadReader(),
       });
     }
     if (hasHistory) {
@@ -1207,7 +1062,7 @@ export function ReaderPane({
     hasHistory,
     locationHistory,
     material,
-    openEmbeddedWeread,
+    openWereadReader,
     ownAnnotationList,
     runExport,
     showAnnotations,
@@ -1545,13 +1400,13 @@ export function ReaderPane({
                     material={material}
                     desktopAvailable={desktopWereadAvailable}
                     opening={wereadOpening}
-                    onOpenEmbedded={() => void openEmbeddedWeread()}
+                    onOpenWeread={() => void openWereadReader()}
                   />
                 ) : undefined
               }
             />
           )}
-          {embeddedWereadOpen && (
+          {wereadReaderOpen && (
             <div
               className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[var(--background)] text-[12px] text-[var(--muted-foreground)]"
               aria-hidden="true"

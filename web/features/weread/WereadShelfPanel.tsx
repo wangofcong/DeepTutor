@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { BookOpen, ChevronDown, RefreshCw, Search, Loader2 } from "lucide-react";
 
+import Tooltip from "@/shared/ui/Tooltip";
 import { READING_MATERIALS } from "@/lib/learning-routes";
 import {
   wereadOpenBook,
@@ -154,25 +155,26 @@ export function WereadShelfPanel() {
               >
                 {opening === book.book_id ? t("Opening…") : t("Open")}
               </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setExpandedKb((id) => (id === book.book_id ? null : book.book_id))
-                }
-                aria-expanded={expandedKb === book.book_id}
-                aria-label={t("Per-book knowledge base")}
-                title={t("Per-book knowledge base")}
-                className={`shrink-0 rounded-lg border px-2 py-1.5 text-[11px] font-medium disabled:opacity-50 ${
-                  expandedKb === book.book_id
-                    ? "border-[var(--primary)] text-[var(--primary)]"
-                    : "border-[var(--border)] text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
-                }`}
-              >
-                <ChevronDown
-                  size={12}
-                  className={`transition-transform ${expandedKb === book.book_id ? "rotate-180" : ""}`}
-                />
-              </button>
+              <Tooltip label={t("Per-book knowledge base")} side="bottom">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedKb((id) => (id === book.book_id ? null : book.book_id))
+                  }
+                  aria-expanded={expandedKb === book.book_id}
+                  aria-label={t("Per-book knowledge base")}
+                  className={`shrink-0 rounded-lg border px-2 py-1.5 text-[11px] font-medium disabled:opacity-50 ${
+                    expandedKb === book.book_id
+                      ? "border-[var(--primary)] text-[var(--primary)]"
+                      : "border-[var(--border)] text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+                  }`}
+                >
+                  <ChevronDown
+                    size={12}
+                    className={`transition-transform ${expandedKb === book.book_id ? "rotate-180" : ""}`}
+                  />
+                </button>
+              </Tooltip>
               </div>
               {expandedKb === book.book_id && (
                 <div className="px-1 pb-1 pt-2">
