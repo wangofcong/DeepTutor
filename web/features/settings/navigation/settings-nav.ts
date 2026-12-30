@@ -18,6 +18,7 @@ import {
   MessagesSquare,
   Mic,
   Network,
+  Bell,
   Palette,
   Paperclip,
   Search,
@@ -395,6 +396,13 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
     blurb: "Ports, browser API base, and CORS",
     icon: Network,
     href: "/settings#network",
+  },
+  {
+    key: "notifications",
+    label: "Notifications",
+    blurb: "Turn completion alerts and web push",
+    icon: Bell,
+    href: "/settings#notifications",
   },
   {
     // "Workspace" is already a catalog key with uppercase styling for the

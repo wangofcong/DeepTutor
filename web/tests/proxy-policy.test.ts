@@ -114,6 +114,9 @@ test("isAuthExempt allows public static assets through the auth gate (issue #599
   assert.equal(isAuthExempt("/apple-touch-icon.png"), true);
   assert.equal(isAuthExempt("/provider-icons/openai.svg"), true);
   assert.equal(isAuthExempt("/pdfjs/wasm/openjpeg.wasm"), true);
+  // The web app manifest is fetched without a session; blocking it (or
+  // redirecting it to /login) would break home-screen installs in auth mode.
+  assert.equal(isAuthExempt("/manifest.webmanifest"), true);
 });
 
 test("isAuthExempt allows auth pages and Next internals", () => {

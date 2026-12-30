@@ -1,5 +1,5 @@
 {
-  "fingerprint": "d8c765c060dc68d1c2f101b7778820657a3ade6207e1eed708bac78773130f4f",
+  "fingerprint": "34f82bf8eb9a6949daccc4e080643027f375ac47ea224cce379dcdf581ca8405",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -266,6 +266,32 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.push:router": [
+      {
+        "path": "/vapid-public-key",
+        "name": "vapid_public_key",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/subscribe",
+        "name": "subscribe",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/unsubscribe",
+        "name": "unsubscribe",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       }
     ],
@@ -2917,6 +2943,314 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.weread_extension:router": [
+      {
+        "path": "/pair",
+        "name": "pair",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/status",
+        "name": "status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/selections",
+        "name": "create_selection",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/devices",
+        "name": "unpair",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/selections/{selection_id}",
+        "name": "delete_selection",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.weread:router": [
+      {
+        "path": "/status",
+        "name": "status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/settings",
+        "name": "get_settings",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/settings",
+        "name": "update_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/login/qr",
+        "name": "login_qr",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/login/qr/{challenge_id}",
+        "name": "login_qr_poll",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/logout",
+        "name": "logout",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/shelf",
+        "name": "shelf",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/shelf/sync",
+        "name": "shelf_sync",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/shelf/sync/{web_book_id}",
+        "name": "shelf_sync_book",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/books/{book_id}",
+        "name": "book",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/books/{book_id}/toc",
+        "name": "book_toc",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/books/{book_id}/open",
+        "name": "book_open",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/books/{book_id}/coverage",
+        "name": "book_coverage",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/books/{book_id}/selections",
+        "name": "book_selections",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/notes",
+        "name": "search_notes",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/selections",
+        "name": "create_selection",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/selections",
+        "name": "list_selections",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/selections/{selection_id}",
+        "name": "get_selection",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/selections/{selection_id}",
+        "name": "delete_selection",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/books/{book_id}/kb",
+        "name": "book_kb",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/books/{book_id}/kb",
+        "name": "create_book_kb",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/books/{book_id}/kb/sync",
+        "name": "sync_book_kb",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/books/{book_id}/kb/rebuild",
+        "name": "rebuild_book_kb",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/books/{book_id}/kb",
+        "name": "update_book_kb",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/books/{book_id}/kb",
+        "name": "delete_book_kb",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/book-kbs",
+        "name": "list_book_kbs",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/discussions",
+        "name": "list_discussions",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/discussions/{discussion_id}",
+        "name": "delete_discussion",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/extension/tokens",
+        "name": "create_extension_token",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/extension/devices",
+        "name": "list_extension_devices",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/extension/devices",
+        "name": "revoke_all_extension_devices",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/extension/devices/{device_id}",
+        "name": "revoke_extension_device",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/account/data",
+        "name": "account_data",
+        "kind": "http",
+        "methods": [
+          "DELETE"
         ]
       }
     ],

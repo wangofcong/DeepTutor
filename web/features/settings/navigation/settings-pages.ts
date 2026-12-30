@@ -10,7 +10,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { SettingsAccess } from './settings-access'
 
 export const SETTINGS_PAGE_GROUPS: { label: string; keys: string[] }[] = [
-  { label: 'Personal', keys: ['general', 'workspace', 'data-migration', 'appearance', 'usage'] },
+  { label: 'Personal', keys: ['general', 'workspace', 'data-migration', 'appearance', 'notifications', 'usage'] },
   {
     label: 'Models & services',
     keys: ['quick-setup', 'connections', 'llm', 'task-models', 'embedding', 'search', 'voice', 'multimodal'],

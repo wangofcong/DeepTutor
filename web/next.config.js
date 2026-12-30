@@ -3,6 +3,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { execFileSync } = require("child_process");
 
 function readJsonFile(filePath) {
   try {
@@ -40,6 +41,20 @@ function localNetworkHosts() {
         hosts.push(address.address);
       }
     }
+  }
+  // Tailscale Serve exposes the dev server over HTTPS on the node's MagicDNS
+  // name. Allow that hostname too so HMR and other /_next/* dev endpoints work
+  // when a phone opens https://<node>.<tailnet>.ts.net.
+  try {
+    const raw = execFileSync("tailscale", ["status", "--self", "--json"], {
+      encoding: "utf8",
+      timeout: 1500,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const dnsName = String(JSON.parse(raw)?.Self?.DNSName || "").replace(/\.$/, "");
+    if (dnsName && !hosts.includes(dnsName)) hosts.push(dnsName);
+  } catch {
+    // Tailscale is optional.
   }
   return hosts;
 }

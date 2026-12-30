@@ -6973,7 +6973,6 @@
   "Build a local knowledge base from your own selected passages.": "Build a local knowledge base from your own selected passages.",
   "Highlights": "Highlights",
   "Thoughts": "Thoughts",
-  "Documents": "Documents",
   "Rebuild": "Rebuild",
   "Index discussions": "Index discussions",
   "Hide discussions": "Hide discussions",
@@ -7036,5 +7035,18 @@
   "If the backend cannot reach weread.qq.com directly, set the HTTP proxy used by the QR login browser. Leave blank to use HTTPS_PROXY / HTTP_PROXY from the backend environment.": "If the backend cannot reach weread.qq.com directly, set the HTTP proxy used by the QR login browser. Leave blank to use HTTPS_PROXY / HTTP_PROXY from the backend environment.",
   "Save proxy": "Save proxy",
   "Saved. The next login will use it.": "Saved. The next login will use it.",
-  "e.g. http://127.0.0.1:7897": "e.g. http://127.0.0.1:7897"
+  "e.g. http://127.0.0.1:7897": "e.g. http://127.0.0.1:7897",
+  "WeChat Reading highlights and quoted passages.": "WeChat Reading highlights and quoted passages.",
+  "Notifications": "Notifications",
+  "Know when a long turn finishes, even with DeepTutor in the background": "Know when a long turn finishes, even with DeepTutor in the background",
+  "Turn completion": "Turn completion",
+  "Push notifications": "Push notifications",
+  "Receive a system notification when a turn completes while no DeepTutor tab is in the foreground. iOS Safari requires the app to be added to the home screen first.": "Receive a system notification when a turn completes while no DeepTutor tab is in the foreground. iOS Safari requires the app to be added to the home screen first.",
+  "In-page signal": "In-page signal",
+  "When a turn finishes in a backgrounded tab, the tab title flashes with a ✅/⚠️ marker. No setup needed.": "When a turn finishes in a backgrounded tab, the tab title flashes with a ✅/⚠️ marker. No setup needed.",
+  "Push notifications need HTTPS (or localhost).": "Push notifications need HTTPS (or localhost).",
+  "This browser cannot receive push notifications. iOS Safari requires the app to be added to the home screen first.": "This browser cannot receive push notifications. iOS Safari requires the app to be added to the home screen first.",
+  "Notification permission was denied. Re-enable it in the browser's site settings first.": "Notification permission was denied. Re-enable it in the browser's site settings first.",
+  "The notification service could not be reached. Is the backend running?": "The notification service could not be reached. Is the backend running?",
+  "Could not enable push notifications in this browser.": "Could not enable push notifications in this browser."
 }

@@ -7035,5 +7035,18 @@
   "If the backend cannot reach weread.qq.com directly, set the HTTP proxy used by the QR login browser. Leave blank to use HTTPS_PROXY / HTTP_PROXY from the backend environment.": "如果后端无法直接访问 weread.qq.com，请设置扫码登录浏览器使用的 HTTP 代理。留空则使用后端环境变量 HTTPS_PROXY / HTTP_PROXY。",
   "Save proxy": "保存代理",
   "Saved. The next login will use it.": "已保存，下次登录将使用该代理。",
-  "e.g. http://127.0.0.1:7897": "例如 http://127.0.0.1:7897"
+  "e.g. http://127.0.0.1:7897": "例如 http://127.0.0.1:7897",
+  "WeChat Reading highlights and quoted passages.": "微信读书的划线、想法和引用段落。",
+  "Notifications": "通知",
+  "Know when a long turn finishes, even with DeepTutor in the background": "在 DeepTutor 处于后台时,也能知道长回合何时完成",
+  "Turn completion": "回合完成",
+  "Push notifications": "推送通知",
+  "Receive a system notification when a turn completes while no DeepTutor tab is in the foreground. iOS Safari requires the app to be added to the home screen first.": "当没有任何 DeepTutor 标签页在前台时,回合完成后会收到系统通知。iOS Safari 需先将应用添加到主屏幕。",
+  "In-page signal": "页内提示",
+  "When a turn finishes in a backgrounded tab, the tab title flashes with a ✅/⚠️ marker. No setup needed.": "回合在后台标签页中完成时,标签页标题会以 ✅/⚠️ 标记闪烁,无需任何设置。",
+  "Push notifications need HTTPS (or localhost).": "推送通知需要 HTTPS(或 localhost)。",
+  "This browser cannot receive push notifications. iOS Safari requires the app to be added to the home screen first.": "此浏览器无法接收推送通知。iOS Safari 需先将应用添加到主屏幕。",
+  "Notification permission was denied. Re-enable it in the browser's site settings first.": "通知权限已被拒绝。请先在浏览器的站点设置中重新开启。",
+  "The notification service could not be reached. Is the backend running?": "无法连接通知服务,请确认后端正在运行。",
+  "Could not enable push notifications in this browser.": "无法在此浏览器中开启推送通知。"
 }

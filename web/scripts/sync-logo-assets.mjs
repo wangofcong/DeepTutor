@@ -62,3 +62,26 @@ for (const [name, size] of [["favicon-16x16.png", 16], ["favicon-32x32.png", 32]
   await sharp(path.join(targetRoot, "color-logo.png")).resize(size, size).png().toFile(path.join(targetRoot, name));
   await copyFile(path.join(targetRoot, name), path.join(publicRoot, name));
 }
+
+// PWA manifest icons (served from /brand; the paper background matches
+// --background so the icon sits on the app's own surface in recents/task
+// switchers). The maskable variant keeps the artwork inside the 80% safe
+// zone so Android's circle/squircle crop never clips the mark.
+const PWA_BACKGROUND = "#fdfcf9";
+for (const size of [192, 512]) {
+  await sharp(path.join(targetRoot, "color-logo.png"))
+    .resize(size, size, { fit: "contain", background: PWA_BACKGROUND })
+    .flatten({ background: PWA_BACKGROUND })
+    .png()
+    .toFile(path.join(targetRoot, `icon-${size}.png`));
+}
+const maskableLogo = await sharp(path.join(targetRoot, "color-logo.png"))
+  .resize(410, 410, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+  .png()
+  .toBuffer();
+await sharp({
+  create: { width: 512, height: 512, channels: 4, background: PWA_BACKGROUND },
+})
+  .composite([{ input: maskableLogo, gravity: "centre" }])
+  .png()
+  .toFile(path.join(targetRoot, "icon-maskable-512.png"));
