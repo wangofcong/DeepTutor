@@ -74,6 +74,26 @@ installation before deciding to reinstall it.
 - [Answer-quality diagnosis](REASONING_SAFETY_CHECKLIST.md): reproducible
   retrieval, citation, context and assessment failures.
 
+## Harness and design notes
+
+Design references that document intent or planned work; treat them as current
+behavior only where the linked implementation exists.
+
+- [Harness](HARNESS.md): invariants of the durable turn engine and pointers
+  into the implementation.
+- [Harness guide](HARNESS_GUIDE.md): practical walkthrough of leases,
+  fencing, replay and recovery flows.
+- [Harness skills, tools and plugins](HARNESS_SKILLS_TOOLS_PLUGINS.md):
+  how tools, skills and plugins surface inside the turn harness.
+- [Harness optimization plan](HARNESS_OPTIMIZATION_PLAN.md): prioritized
+  improvement directions with implementation status.
+- [Remote mode design](REMOTE_MODE_DESIGN.md): hosted-harness remote worker
+  architecture for thin clients.
+- [iOS mobile app design](IOS_MOBILE_APP_DESIGN.md): responsive web + PWA
+  plan for mobile clients.
+- [第三方插件开发指南](第三方插件开发指南.md): third-party plugin
+  development guide (Chinese companion to [Plugins](PLUGINS.md)).
+
 ## Keeping this handbook useful
 
 Keep one canonical page for each contract and link to it. Each topic should
