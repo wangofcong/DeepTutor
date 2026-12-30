@@ -8,7 +8,6 @@ import {
   useState,
   Suspense,
 } from "react";
-import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -17,11 +16,6 @@ import { PageChromeProvider } from "./PageChrome";
 import { useTranslation } from "react-i18next";
 import { useDevice } from "@/hooks/useDevice";
 import type { ReactNode } from "react";
-
-const ModelGoPromoCard = dynamic(
-  () => import("@/components/sidebar/ModelGoPromoCard").then((module) => module.ModelGoPromoCard),
-  { ssr: false },
-);
 
 /* Lets the sidebar dismiss the drawer after a nav click without every layout
    threading a callback down through WorkspaceSidebar/UtilitySidebar. Null on
@@ -115,7 +109,7 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
           data-desktop-main
           className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--background)]"
         >
-          <div className="flex h-11 shrink-0 items-center gap-1 border-b border-[var(--border)] px-2 md:hidden">
+          <div className="flex h-[calc(2.75rem+env(safe-area-inset-top))] shrink-0 items-center gap-1 border-b border-[var(--border)] px-2 pt-[env(safe-area-inset-top)] md:hidden">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
@@ -155,7 +149,6 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
             </div>
           </PageChromeProvider>
         </main>
-        <ModelGoPromoCard />
       </div>
     </SidebarDrawerContext.Provider>
   );

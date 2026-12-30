@@ -51,11 +51,35 @@ const fontHangul = localFont({
   ],
 });
 
-export const viewport: Viewport = { interactiveWidget: "resizes-content" };
+export const viewport: Viewport = {
+  interactiveWidget: "resizes-content",
+  // Home-screen installs draw the page edge-to-edge; safe-area paddings in the
+  // shell keep the top bar, drawer, composer and viewer clear of the notch and
+  // home indicator.
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fdfcf9" },
+    { media: "(prefers-color-scheme: dark)", color: "#1a1918" },
+  ],
+};
 
 export const metadata: Metadata = {
   title: "DeepTutor",
   description: "Agent-native intelligent learning companion",
+  manifest: "/manifest.webmanifest",
+  // iOS "Add to Home Screen" launches the app standalone (no Safari chrome)
+  // with the default status bar so the page starts below the status bar.
+  appleWebApp: {
+    capable: true,
+    title: "DeepTutor",
+    statusBarStyle: "default",
+  },
+  // Next emits the modern `mobile-web-app-capable` from `appleWebApp.capable`;
+  // older iOS Safari still keys standalone launch off the `apple-` prefixed name.
+  other: {
+    "apple-mobile-web-app-capable": "yes",
+  },
+  formatDetection: { telephone: false },
   icons: {
     icon: [
       { url: "/brand/favicon-16x16.png", sizes: "16x16", type: "image/png" },
