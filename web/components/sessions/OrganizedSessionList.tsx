@@ -71,6 +71,7 @@ import {
   buildSidebarEntries,
   type SidebarGroupEntry,
 } from "@/lib/sidebar-entries";
+import { FolderNameDialog } from "@/components/sessions/FolderNameDialog";
 import {
   readCollapsedGroups,
   writeCollapsedGroups,
@@ -312,14 +313,23 @@ export default function OrganizedSessionList({
     notifySessionsChanged();
   };
 
-  const renameFolderById = (folder: SessionFolder) => {
-    const name = window.prompt(t("Group name"), folder.name)?.trim();
-    if (!name || name === folder.name) return;
-    renameSessionFolder(folder.id, name)
-      .then(refreshAfterFolderWrite)
-      .catch((err) =>
-        notify(err instanceof Error ? err.message : String(err), { tone: "error" }),
-      );
+  // Create / rename a folder through the in-app name dialog, not
+  // window.prompt — the native browser dialog has nothing to do with the
+  // app's design and cannot show a store rejection in place.
+  const [folderDialog, setFolderDialog] = useState<
+    | { mode: "create"; parent: SessionFolder | null }
+    | { mode: "rename"; folder: SessionFolder }
+    | null
+  >(null);
+
+  const submitFolderDialog = async (name: string) => {
+    if (!folderDialog) return;
+    if (folderDialog.mode === "create") {
+      await createSessionFolder(name, folderDialog.parent?.id ?? null);
+    } else if (name !== folderDialog.folder.name) {
+      await renameSessionFolder(folderDialog.folder.id, name);
+    }
+    refreshAfterFolderWrite();
   };
 
   const deleteFolderById = (folder: SessionFolder) => {
@@ -332,23 +342,11 @@ export default function OrganizedSessionList({
   };
 
   const addSecondaryFolder = (parent: SessionFolder) => {
-    const name = window.prompt(t("Group name"))?.trim();
-    if (!name) return;
-    createSessionFolder(name, parent.id)
-      .then(refreshAfterFolderWrite)
-      .catch((err) =>
-        notify(err instanceof Error ? err.message : String(err), { tone: "error" }),
-      );
+    setFolderDialog({ mode: "create", parent });
   };
 
   const createPrimaryFolder = () => {
-    const name = window.prompt(t("Group name"))?.trim();
-    if (!name) return;
-    createSessionFolder(name)
-      .then(refreshAfterFolderWrite)
-      .catch((err) =>
-        notify(err instanceof Error ? err.message : String(err), { tone: "error" }),
-      );
+    setFolderDialog({ mode: "create", parent: null });
   };
 
   const openFolderMenu = (
@@ -435,7 +433,7 @@ export default function OrganizedSessionList({
                 <SessionMenuItem
                   icon={Pencil}
                   label={t("Rename group")}
-                  onClick={act(() => renameFolderById(folder))}
+                  onClick={act(() => setFolderDialog({ mode: "rename", folder }))}
                 />
                 {isPrimary ? (
                   <SessionMenuItem
@@ -974,6 +972,20 @@ export default function OrganizedSessionList({
           : renderSortableRow(entry.session),
       )}
 
+      <FolderNameDialog
+        open={folderDialog !== null}
+        heading={
+          folderDialog?.mode === "rename"
+            ? t("Rename group")
+            : folderDialog?.parent
+              ? t("New subgroup")
+              : t("New group")
+        }
+        initialName={folderDialog?.mode === "rename" ? folderDialog.folder.name : ""}
+        submitLabel={folderDialog?.mode === "rename" ? t("Save") : t("Create")}
+        onClose={() => setFolderDialog(null)}
+        onSubmit={submitFolderDialog}
+      />
     </div>
   );
 }

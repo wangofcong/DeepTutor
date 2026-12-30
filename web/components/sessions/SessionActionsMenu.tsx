@@ -8,6 +8,8 @@
  */
 
 import type { ReactNode } from "react";
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Archive,
   ArchiveRestore,
@@ -30,6 +32,7 @@ import {
   type SessionSummary,
 } from "@/lib/session-api";
 import { useSessionFolders } from "@/hooks/useSessionFolders";
+import { FolderNameDialog } from "@/components/sessions/FolderNameDialog";
 import type { ChatWorkspaceRegistration } from "@/lib/workspaces-api";
 
 /** The floating card both surfaces draw these items on. */
@@ -151,14 +154,14 @@ export function SessionActionsMenuItems({
       .then(() => refreshFolders())
       .catch(() => {});
   };
-  const newFolderAndFile = () => {
-    const name = window.prompt(t("Group name"));
-    const trimmed = name?.trim();
-    if (!trimmed) return;
-    void createSessionFolder(trimmed)
-      .then((folder) => setSessionFolder(session.session_id, folder.id))
-      .then(() => refreshFolders())
-      .catch(() => {});
+  // "New group…" opens the in-app name dialog on top of the still-open menu
+  // (the dialog stops mousedown/Escape from reaching the menu's outside-
+  // close handlers) and files the conversation into the created folder.
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const newFolderAndFile = async (name: string) => {
+    const folder = await createSessionFolder(name);
+    await setSessionFolder(session.session_id, folder.id);
+    await refreshFolders();
   };
 
   return (
@@ -219,8 +222,20 @@ export function SessionActionsMenuItems({
             icon={Plus}
             label={t("New group…")}
             disabled={running}
-            onClick={act(newFolderAndFile)}
+            onClick={() => setNewGroupOpen(true)}
           />
+          {typeof document !== "undefined"
+            ? createPortal(
+                <FolderNameDialog
+                  open={newGroupOpen}
+                  heading={t("New group")}
+                  submitLabel={t("Create")}
+                  onClose={() => setNewGroupOpen(false)}
+                  onSubmit={newFolderAndFile}
+                />,
+                document.body,
+              )
+            : null}
         </>
       ) : null}
       {extra}
