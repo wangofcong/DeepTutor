@@ -2286,6 +2286,140 @@ class ReadSkillTool(_PromptHintsMixin, BaseTool):
         )
 
 
+class SaveSkillTool(BaseTool):
+    """Create or update a skill in the caller's own skill layer.
+
+    Skills written into a turn's output folder are invisible to the Skills
+    Center — the library only scans the account skill dir — so authoring a
+    skill from a chat turn has to go through the service, the same path the
+    Skills Center's own create dialog takes. ``content`` is the SKILL.md
+    body (frontmatter allowed and normalised by the service); reference
+    files cannot be written here yet — the model should inline everything
+    into SKILL.md or tell the user to finish the package in the Skills
+    Center.
+    """
+
+    def get_definition(self) -> ToolDefinition:
+        return ToolDefinition(
+            name="save_skill",
+            description=(
+                "Create a new skill, or update an existing one, in the "
+                "user's skill library so it shows up in the Skills Center. "
+                "Use this whenever the user asks to create/save/install a "
+                "skill — never write SKILL.md files into the turn's output "
+                "folder, where the library cannot see them."
+            ),
+            parameters=[
+                ToolParameter(
+                    name="name",
+                    type="string",
+                    description=(
+                        "Skill name: lowercase letters, digits and hyphens "
+                        "(e.g. 'html-document-creator')."
+                    ),
+                ),
+                ToolParameter(
+                    name="description",
+                    type="string",
+                    description=(
+                        "One line describing what the skill does and when "
+                        "to use it — this is what the Skills section and "
+                        "the Skills Center display."
+                    ),
+                ),
+                ToolParameter(
+                    name="content",
+                    type="string",
+                    description=(
+                        "The full SKILL.md content (frontmatter optional — "
+                        "it is normalised from name/description/tags). Keep "
+                        "the playbook self-contained."
+                    ),
+                ),
+                ToolParameter(
+                    name="tags",
+                    type="array",
+                    description="Optional tag labels to file the skill under.",
+                    required=False,
+                    items={"type": "string"},
+                ),
+                ToolParameter(
+                    name="overwrite",
+                    type="boolean",
+                    description=(
+                        "Update the skill if a skill with this name already "
+                        "exists. Default false: an existing name is an error."
+                    ),
+                    required=False,
+                ),
+            ],
+        )
+
+    async def execute(self, **kwargs: Any) -> ToolResult:
+        from deeptutor.services.skill.service import (
+            InvalidSkillNameError,
+            InvalidTagError,
+            SkillExistsError,
+            SkillReadOnlyError,
+        )
+
+        name = str(kwargs.get("name") or "").strip()
+        description = str(kwargs.get("description") or "").strip()
+        content = str(kwargs.get("content") or "")
+        tags = kwargs.get("tags")
+        overwrite = bool(kwargs.get("overwrite"))
+
+        if not name:
+            raise ValueError("save_skill requires a skill name.")
+        if not description:
+            raise ValueError(
+                "save_skill requires a description — the Skills Center and "
+                "the Skills section both display it."
+            )
+        if not content.strip():
+            raise ValueError("save_skill requires non-empty SKILL.md content.")
+
+        from deeptutor.services.skill import get_skill_service
+
+        service = get_skill_service()
+        try:
+            if overwrite:
+                info = service.update(
+                    name,
+                    description=description,
+                    content=content,
+                    tags=[str(tag) for tag in tags] if tags else None,
+                )
+            else:
+                info = service.create(
+                    name=name,
+                    description=description,
+                    content=content,
+                    tags=[str(tag) for tag in tags] if tags else [],
+                )
+        except SkillExistsError:
+            return ToolResult(
+                content=(
+                    f"(skill already exists: {name!r} — pass overwrite=true "
+                    "to update it, or pick another name)"
+                ),
+                success=False,
+            )
+        except (InvalidSkillNameError, InvalidTagError, SkillReadOnlyError) as exc:
+            return ToolResult(content=f"(save_skill error: {exc})", success=False)
+        return ToolResult(
+            content=(
+                f"Skill {info.name!r} saved to the skill library — it now "
+                "appears in the Skills Center and the Skills section."
+            ),
+            metadata={
+                "skill": info.name,
+                "tags": info.tags,
+                "overwritten": overwrite,
+            },
+        )
+
+
 class LoadToolsTool(_PromptHintsMixin, BaseTool):
     """Load deferred (Extended) tools' schemas into the current session.
 
@@ -2601,6 +2735,7 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "learning_status",
     "learning_update",
     "read_skill",
+    "save_skill",
     "list_notebook",
     "list_favorites",
     "write_note",
@@ -2673,6 +2808,7 @@ __all__ = [
     "CallToolTool",
     "ReadMemoryTool",
     "ReadSkillTool",
+    "SaveSkillTool",
     "ReadSourceTool",
     "ReasonTool",
     "WebFetchTool",

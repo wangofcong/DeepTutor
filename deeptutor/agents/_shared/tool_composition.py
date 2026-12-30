@@ -59,6 +59,7 @@ _CONDITIONAL_MOUNT_FLAGS: dict[str, str] = {
     "save_favorite": "has_notebooks",
     "question_bank": "has_question_bank",
     "read_skill": "has_skills",
+    "save_skill": "has_skills",
     "load_tools": "has_deferred_tools",
     # Reaches tools loaded through ``load_tools`` without adding them to
     # ``tools[]`` (see ``DeferredToolLoader.proxy``).

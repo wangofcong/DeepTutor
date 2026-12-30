@@ -1042,7 +1042,10 @@ def render_skills_manifest(entries: list[SkillSummaryEntry]) -> str:
         "## Skills\n"
         "Specialised playbooks available on demand. When a task matches a "
         "skill's description, call `read_skill` with its name BEFORE "
-        "attempting the task, then follow the returned instructions.\n\n" + "\n".join(lines)
+        "attempting the task, then follow the returned instructions. When "
+        "the user asks to create or update a skill, call `save_skill` — "
+        "never write SKILL.md files into the turn's output folder, where "
+        "the skill library cannot see them.\n\n" + "\n".join(lines)
     )
 
 
