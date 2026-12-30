@@ -185,6 +185,29 @@ wheel environments also support `module install/uninstall`. Upgrading a legacy
 packages, preserving the same `DEEPTUTOR_HOME`; see the setup guide. Validate
 with `python -m pip check`, `deeptutor module list`, and the setup readiness checks.
 
+## Frontend Style and Mobile Requirement
+
+Every frontend change must follow two hard rules:
+
+1. **Match the project's existing frontend style.** Reuse the established
+   patterns instead of inventing new ones: Tailwind arbitrary values with CSS
+   variables (`--muted-foreground`, `--border`, …), the shared metadata-chip
+   treatment (`text-[12px] font-medium tabular-nums text-[var(--muted-foreground)]/55`
+   with `·` separators), existing shared components (`ConfirmDialog`, `Modal`,
+   …) instead of native browser dialogs, and i18n keys added to both
+   `web/locales/en/app.json` and `web/locales/zh/app.json` (other locales fall
+   back to English). Comments explain "why", not "what".
+
+2. **Adapt to mobile.** New or changed UI must remain usable at phone widths
+   (~375px): use `max-md:` variants and the `[@media(hover:none)]` pattern for
+   hover-revealed controls, keep single-line flex rows wrappable (`flex-wrap`
+   + `whitespace-nowrap` on chips) so trailing affordances like fold carets
+   are never pushed out of view, and route menus/dialogs through the clamping
+   helpers (`placeMenu`, drawer-aware shells).
+
+Before reporting any frontend change complete, audit it against both rules;
+a desktop-only or style-divergent change is not done.
+
 ## Desktop Release Requirement
 
 Starting with the release after v1.7.1, publish the Intel Mac (`macos-x64`)
