@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Folder,
+  MessageSquarePlus,
   MessagesSquare,
   MoreHorizontal,
   Pencil,
@@ -134,6 +135,9 @@ interface OrganizedSessionListProps {
   onReorder?: (entryIds: string[]) => void;
   /** Drops the hand-arranged order and returns the list to recency. */
   onResetOrder?: () => void;
+  /** Starts a conversation that files itself into the given group; omitted
+   *  where the caller cannot launch one (embedded lists). */
+  onNewChatInFolder?: (folderId: string) => void;
   /** The scrolling ancestor, so a drag can reach rows past the fold. */
   scrollRef?: React.RefObject<HTMLElement | null>;
 }
@@ -158,6 +162,7 @@ export default function OrganizedSessionList({
   manualOrder,
   onReorder,
   onResetOrder,
+  onNewChatInFolder,
   scrollRef,
 }: OrganizedSessionListProps) {
   // Reads the set; `SessionList` owns keeping it current.
@@ -450,6 +455,11 @@ export default function OrganizedSessionList({
                 }}
                 className={SESSION_MENU_SURFACE}
               >
+                <SessionMenuItem
+                  icon={MessageSquarePlus}
+                  label={t("New chat")}
+                  onClick={act(() => onNewChatInFolder?.(folder.id))}
+                />
                 <SessionMenuItem
                   icon={Pencil}
                   label={t("Rename group")}

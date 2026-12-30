@@ -14,11 +14,16 @@ export interface ChatLaunchIntent {
   capability: string | null;
   /** Raw `tool` values — the caller filters these against its registry. */
   tools: string[];
+  /** Sidebar group the conversation started from this launch files itself
+   *  under. The session only exists after the first turn, so the caller
+   *  holds this until a server session binds. */
+  folderId: string | null;
 }
 
 const EMPTY_INTENT: ChatLaunchIntent = {
   capability: null,
   tools: [],
+  folderId: null,
 };
 
 /** Read the launch intent out of a `location.search` string. */
@@ -26,8 +31,10 @@ export function readChatLaunchIntent(search: string): ChatLaunchIntent {
   if (!search) return { ...EMPTY_INTENT };
   const params = new URLSearchParams(search);
   const capability = params.get("capability");
+  const folder = params.get("folder");
   return {
     capability: capability === null ? null : capability.trim(),
     tools: params.getAll("tool").map((tool) => tool.trim()),
+    folderId: folder === null ? null : folder.trim() || null,
   };
 }

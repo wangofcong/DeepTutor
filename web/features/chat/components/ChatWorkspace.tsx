@@ -116,6 +116,7 @@ import {
 import {
   deleteSession,
   fetchSessionAskHint,
+  setSessionFolder,
   updateSessionOrganization,
   type SessionDetail,
   type SessionSummary,
@@ -430,6 +431,10 @@ export default function ChatWorkspace() {
     [draftTaskSelections, state.sessionKey],
   );
   const launchIntentAppliedRef = useRef(false);
+  // The group a `?folder=` launch files its conversation into. One-shot and
+  // ref-held on purpose: the session does not exist until the first turn
+  // binds one, and selecting any other conversation cancels the intent.
+  const pendingFolderIdRef = useRef<string | null>(null);
   const agentPreselectDoneRef = useRef(false);
   const {
     options: llmOptions,
@@ -959,6 +964,20 @@ export default function ChatWorkspace() {
       .then(applySessionOrganization)
       .catch(() => notify(t("Couldn't update this chat"), { tone: "error" }));
   }, [applySessionOrganization, sessionStoreId, state.sessionId, t]);
+
+  // A group-launched conversation files itself the moment it becomes real:
+  // the first turn's `session` event binds a server id, and that id lands in
+  // state here. Sidebar API, not the organization patch — folders are a
+  // separate store with its own change event.
+  useEffect(() => {
+    const folderId = pendingFolderIdRef.current;
+    const sid = state.sessionId;
+    if (!folderId || !sid) return;
+    pendingFolderIdRef.current = null;
+    void setSessionFolder(sid, folderId).catch(() =>
+      notify(t("Couldn't update this chat"), { tone: "error" }),
+    );
+  }, [state.sessionId, t]);
   const handleSessionMoved = useCallback(
     (row: SessionDetail) => {
       const destination = row.preferences?.workspace_id || null;
@@ -1331,6 +1350,9 @@ export default function ChatWorkspace() {
    */
   const startSessionLoad = useCallback(
     (sid: string) => {
+      // Opening an existing conversation is an explicit choice — it cancels
+      // a group launch's "file the conversation this page creates" intent.
+      pendingFolderIdRef.current = null;
       loadAbortRef.current?.abort();
       const ctrl = new AbortController();
       loadAbortRef.current = ctrl;
@@ -1583,6 +1605,14 @@ export default function ChatWorkspace() {
         ALL_TOOLS.some((d) => d.name === t),
       );
       if (valid.length) setTools(Array.from(new Set(valid)));
+    }
+    if (intent.folderId) {
+      pendingFolderIdRef.current = intent.folderId;
+      // One-shot: drop the param so a reload of this page doesn't re-arm the
+      // filing for a conversation the user starts much later.
+      const url = new URL(window.location.href);
+      url.searchParams.delete("folder");
+      window.history.replaceState(null, "", url.toString());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isCapabilityCatalogLoading]);

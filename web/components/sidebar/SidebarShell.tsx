@@ -290,6 +290,13 @@ export function SidebarShell({
               onRename={onRenameSession}
               onDelete={onDeleteSession}
               onOrganize={onOrganizeSession}
+              onNewChatInFolder={(folderId) => {
+                drawer?.close();
+                navigateTask(
+                  `/chat?folder=${encodeURIComponent(folderId)}`,
+                  router.push,
+                );
+              }}
             />
           )}
         </section>

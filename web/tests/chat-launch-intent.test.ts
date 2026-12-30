@@ -19,5 +19,16 @@ test("an empty search has no launch intent", () => {
   assert.deepEqual(readChatLaunchIntent(""), {
     capability: null,
     tools: [],
+    folderId: null,
   });
+});
+
+test("a folder id rides along for the group-filed launch", () => {
+  assert.equal(
+    readChatLaunchIntent("?folder=fl_123").folderId,
+    "fl_123",
+  );
+  // An empty value is no intent at all, not the empty-string group.
+  assert.equal(readChatLaunchIntent("?folder=").folderId, null);
+  assert.equal(readChatLaunchIntent("?capability=").folderId, null);
 });
