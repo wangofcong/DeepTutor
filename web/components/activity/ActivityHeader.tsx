@@ -76,17 +76,17 @@ export function ActivityHeader({
       {lead}
       <span className={breathing}>{label}</span>
       {duration ? (
-        <span className="text-[12px] font-medium tabular-nums text-[var(--muted-foreground)]/55">
+        <span className="whitespace-nowrap text-[12px] font-medium tabular-nums text-[var(--muted-foreground)]/55">
           · {duration}
         </span>
       ) : null}
       {progress ? (
-        <span className="text-[12px] font-medium tabular-nums text-[var(--muted-foreground)]/55">
+        <span className="whitespace-nowrap text-[12px] font-medium tabular-nums text-[var(--muted-foreground)]/55">
           · {progress}
         </span>
       ) : null}
       {summary ? (
-        <span className="text-[12px] font-medium text-[var(--muted-foreground)]/55">
+        <span className="whitespace-nowrap text-[12px] font-medium text-[var(--muted-foreground)]/55">
           · {summary}
         </span>
       ) : null}
@@ -94,7 +94,10 @@ export function ActivityHeader({
     </>
   );
 
-  const shared = `flex items-center gap-2.5 text-[14px] font-semibold leading-none ${textColor} ${className}`;
+  // `flex-wrap` + `gap-y-1` let the metadata chips drop to a second line on
+  // narrow phones instead of pushing the trailing caret out of view (#1547
+  // audit); `whitespace-nowrap` on each chip keeps a chip itself intact.
+  const shared = `flex flex-wrap items-center gap-2.5 gap-y-1 text-[14px] font-semibold leading-none ${textColor} ${className}`;
 
   if (expandable) {
     return (
