@@ -319,14 +319,28 @@ async def test_edit_during_partner_run_survives_completion(tmp_path):
     assert not saved.delete_after_run
 
 
-def _force_due(service: CronService) -> None:
-    """Make every stored job due now, in the shared store as well as in memory."""
+def _force_due(service: CronService, order: list[str] | None = None) -> None:
+    """Make every stored job due now, in the shared store as well as in memory.
 
-    def due(raw):
-        raw["state"]["next_run_at_ms"] = _now_ms() - 10
-        return raw
+    ``order`` lists job ids in the order the tick should fire them: each gets
+    a strictly smaller due time, anchored to one clock reading. Without it the
+    store sorts equal due times by random job id, so which job runs first is
+    left to chance.
+    """
 
-    for job in service.list_jobs():
+    base = _now_ms()
+    jobs = service.list_jobs()
+    ranks = {job_id: pos for pos, job_id in enumerate(order or [job.id for job in jobs])}
+    last = max(ranks.values(), default=0)
+
+    for job in jobs:
+
+        def due(raw, *, offset: int = last - ranks[job.id]):
+            # Earlier firing order -> earlier (smaller) due time, so the
+            # store's ascending sort fires jobs in the requested order.
+            raw["state"]["next_run_at_ms"] = base - 10 - offset
+            return raw
+
         service.repository.change(job.id, due)
     service.reload()
 
@@ -353,7 +367,7 @@ async def test_job_cancelled_while_an_earlier_due_job_runs_does_not_fire(tmp_pat
             schedule=CronSchedule(kind="every", every_seconds=3600),
             owner=_chat_owner(),
         ).id
-    _force_due(leader)
+    _force_due(leader, order=[jobs["first"], jobs["second"]])
 
     await leader._tick()
 
@@ -391,7 +405,7 @@ async def test_job_edited_while_an_earlier_due_job_runs_uses_the_edit(tmp_path):
             schedule=CronSchedule(kind="every", every_seconds=3600),
             owner=owner,
         ).id
-    _force_due(leader)
+    _force_due(leader, order=[jobs["first"], jobs["second"]])
 
     await leader._tick()
 

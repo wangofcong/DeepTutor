@@ -7,6 +7,30 @@ import { stripAudioMimeParameters } from "@/lib/voice-mime";
 
 export type RecorderState = "idle" | "recording" | "transcribing";
 
+function microphoneErrorMessage(err: unknown): string {
+  const name = err instanceof DOMException ? err.name : "";
+  switch (name) {
+    case "NotAllowedError":
+    case "SecurityError":
+      return "Microphone access was blocked. Allow microphone access for this site in your browser settings, then reload and try again. (Safari on iPhone: tap the page menu → Website Settings → Microphone → Allow; also check Settings → Safari → Microphone.)";
+    case "NotFoundError":
+    case "DevicesNotFoundError":
+      return "No microphone was found on this device.";
+    case "NotReadableError":
+    case "TrackStartError":
+      return "The microphone is busy or unavailable. Close other apps using it, then try again.";
+    case "AbortError":
+      return "Microphone access was interrupted. Please try again.";
+    case "OverconstrainedError":
+      return "This device's microphone does not support the requested audio settings.";
+    default: {
+      const detail =
+        err instanceof Error && err.message ? ` (${err.message})` : "";
+      return `Could not access the microphone${detail}. Check the browser's microphone permission and try again.`;
+    }
+  }
+}
+
 /**
  * Microphone capture → backend transcription. Records via MediaRecorder, posts
  * the clip to ``/api/voice/stt`` (which uses the admin-configured STT
@@ -30,6 +54,16 @@ export function useVoiceRecorder(onTranscript: (text: string) => void) {
     if (state !== "idle") return;
     setError(null);
     if (
+      typeof window !== "undefined" &&
+      window.isSecureContext === false &&
+      window.location.protocol === "http:"
+    ) {
+      setError(
+        "Microphone recording requires HTTPS. Open this page over HTTPS (or localhost on this device)."
+      );
+      return;
+    }
+    if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices?.getUserMedia ||
       typeof MediaRecorder === "undefined"
@@ -40,8 +74,8 @@ export function useVoiceRecorder(onTranscript: (text: string) => void) {
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch {
-      setError("Microphone permission denied.");
+    } catch (err) {
+      setError(microphoneErrorMessage(err));
       return;
     }
     streamRef.current = stream;

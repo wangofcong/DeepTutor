@@ -17,7 +17,10 @@ from deeptutor.services.voice.config import (
     STTConfig,
     TTSConfig,
 )
-from deeptutor.services.voice.speech_text import verbalize_latex_for_speech
+from deeptutor.services.voice.speech_text import (
+    verbalize_chinese_dates_and_times,
+    verbalize_latex_for_speech,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -258,6 +261,7 @@ def strip_markdown_for_speech(
     )
     if math_speak:
         out = _unwrap_emphasis_for_speech(out)
+    out = verbalize_chinese_dates_and_times(out, language=language)
     out = _WHITESPACE.sub(" ", out)
     out = _BLANK_LINES.sub("\n\n", out).strip()
     if max_chars and len(out) > max_chars:

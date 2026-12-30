@@ -900,7 +900,10 @@ def test_chinese_math_preserves_prose_and_respects_language_and_toggle() -> None
     prose = (
         r"many times, file_name, X轴, x=3, 2026-10-02, https://example.org/?q=3+4 和 C:\times\notes"
     )
-    assert strip_markdown_for_speech(prose, language="zh-CN") == prose
+    assert (
+        strip_markdown_for_speech(prose, language="zh-CN")
+        == r"many times, file_name, X轴, x=3, 二零二六年十月二日, https://example.org/?q=3+4 和 C:\times\notes"
+    )
     assert strip_markdown_for_speech("<em>算一算</em>3X4", language="zh") == "算一算3乘4"
     assert strip_markdown_for_speech("3X4", max_chars=2, language="Chinese") == "3乘"
     assert strip_markdown_for_speech("算式 $3×4$", language="zh", math_speak=False) == "算式 3×4"
@@ -910,6 +913,51 @@ def test_chinese_math_preserves_prose_and_respects_language_and_toggle() -> None
         assert strip_markdown_for_speech("算式中の3×4", language=language) == "算式中の3 times 4"
     for language in ("en", "ja"):
         assert strip_markdown_for_speech("算一算：3×4", language=language) == "算一算：3 times 4"
+
+
+@pytest.mark.parametrize(
+    ("source", "spoken"),
+    [
+        ("今天是2026年12月23日。", "今天是二零二六年十二月二十三日。"),
+        ("2026年12月", "二零二六年十二月"),
+        ("12月23日", "十二月二十三日"),
+        ("2026年12月23号", "二零二六年十二月二十三号"),
+        ("日期是2026-12-23。", "日期是二零二六年十二月二十三日。"),
+        ("2026/1/5", "二零二六年一月五日"),
+        ("会议在下午3点30分开始。", "会议在下午三点三十分开始。"),
+        ("下午3点半", "下午三点半"),
+        ("15时30分", "十五点三十分"),
+        ("15:30", "十五点三十分"),
+        ("9:05", "九点零五分"),
+        ("15:00", "十五点整"),
+        ("15:30:05", "十五点三十分零五秒"),
+        ("2026-12-23T15:30:05", "二零二六年十二月二十三日 十五点三十分零五秒"),
+        ("2026年12月23日 15:30", "二零二六年十二月二十三日 十五点三十分"),
+    ],
+)
+def test_chinese_dates_and_times_are_verbalized_for_speech(source: str, spoken: str) -> None:
+    assert strip_markdown_for_speech(source, language="zh-CN") == spoken
+
+
+def test_automatic_language_detects_chinese_date_and_time_prose() -> None:
+    assert (
+        strip_markdown_for_speech("会议在2026年12月23日15:30开始。")
+        == "会议在二零二六年十二月二十三日十五点三十分开始。"
+    )
+
+
+def test_non_chinese_speech_keeps_arabic_dates_and_times() -> None:
+    assert (
+        strip_markdown_for_speech("2026-12-23 15:30", language="en")
+        == "2026-12-23 15:30"
+    )
+
+
+def test_chinese_dates_still_verbalize_when_math_speak_is_off() -> None:
+    assert (
+        strip_markdown_for_speech("今天是2026年12月23日。", language="zh", math_speak=False)
+        == "今天是二零二六年十二月二十三日。"
+    )
 
 
 @pytest.mark.asyncio

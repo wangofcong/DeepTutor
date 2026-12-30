@@ -42,6 +42,10 @@ async def test_pipeline_only_reviews_when_enabled(monkeypatch, enabled) -> None:
     )
     monkeypatch.setattr(VisualReviewAgent, "process", review)
     monkeypatch.setattr(pipeline.code_agent, "repair", repair)
+    # When a task model is configured the repair callback targets a separate
+    # agent instance; leaving it unpatched would dial a real LLM.
+    if pipeline.repair_agent is not pipeline.code_agent:
+        monkeypatch.setattr(pipeline.repair_agent, "repair", repair)
 
     code, result = await pipeline.run_render(
         turn_id="test-review",

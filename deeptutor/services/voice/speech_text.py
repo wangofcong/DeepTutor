@@ -409,6 +409,205 @@ def _chinese_arithmetic(text: str) -> str:
     return _ZH_ARITHMETIC.sub(speak, text)
 
 
+_ZH_DIGITS = "零一二三四五六七八九"
+_ZH_UNITS = ("", "十", "百", "千")
+_CJK_TEXT = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
+
+# Chinese voice models commonly misread Arabic dates and clock times (for
+# example 2026年12月23日 or 15:30), because those strings are not safe to treat
+# as generic numbers: years are read digit-by-digit, while months/days and
+# clock values are read as cardinals. Expand just those structures before TTS.
+_ZH_CN_FULL_DATE = re.compile(
+    r"(?<!\d)(\d{4})\s*年\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*([日号]))?"
+)
+_ZH_ISO_DATETIME = re.compile(
+    r"(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T\s]+"
+    r"(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)"
+)
+_ZH_ISO_DATE = re.compile(r"(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)")
+_ZH_YEAR = re.compile(r"(?<![\d年])(\d{4})\s*年")
+_ZH_MONTH_DAY = re.compile(r"(?<![\d年])(\d{1,2})\s*月\s*(\d{1,2})\s*([日号])")
+_ZH_MONTH = re.compile(r"(?<![\d年])(\d{1,2})\s*月")
+_ZH_DAY = re.compile(r"(?<!\d)(\d{1,2})\s*([日号])")
+_ZH_COLON_TIME = re.compile(
+    r"(?<![\d:])(\d{1,2})\s*[:：]\s*(\d{2})(?:\s*[:：]\s*(\d{2}))?(?![\d:])"
+)
+_ZH_DIAN_FULL = re.compile(
+    r"(?<![\d.])(\d{1,2})\s*点\s*(\d{1,2})\s*分(?:\s*(\d{1,2})\s*秒)?"
+)
+_ZH_DIAN_HALF = re.compile(r"(?<![\d.])(\d{1,2})\s*点\s*半")
+_ZH_DIAN_HOUR = re.compile(r"(?<![\d.])(\d{1,2})\s*点(?![\d点])")
+_ZH_SHI_FULL = re.compile(
+    r"(?<![\d.小])(\d{1,2})\s*时\s*(\d{1,2})\s*分(?:\s*(\d{1,2})\s*秒)?"
+)
+
+
+def _zh_cardinal(value: int) -> str:
+    """Read 0–9999 as a Chinese cardinal (10 → 十, 23 → 二十三)."""
+    if value <= 0:
+        return "零"
+    if value >= 10000:
+        return "".join(_ZH_DIGITS[int(ch)] for ch in str(value))
+    raw = str(value)
+    parts: list[str] = []
+    pending_zero = False
+    for index, ch in enumerate(raw):
+        digit = int(ch)
+        position = len(raw) - 1 - index
+        if digit == 0:
+            if parts:
+                pending_zero = True
+            continue
+        if pending_zero:
+            parts.append("零")
+            pending_zero = False
+        parts.append(_ZH_DIGITS[digit] + _ZH_UNITS[position])
+    spoken = "".join(parts)
+    if 10 <= value <= 19:
+        spoken = spoken[1:]
+    return spoken or "零"
+
+
+def _zh_year(year: str) -> str:
+    return "".join(_ZH_DIGITS[int(ch)] for ch in year)
+
+
+def _zh_clock(
+    hour: str,
+    minute: str | None = None,
+    second: str | None = None,
+) -> str | None:
+    h = int(hour)
+    if not 0 <= h <= 24:
+        return None
+    spoken = f"{_zh_cardinal(h)}点"
+    if minute is None:
+        return spoken
+    m = int(minute)
+    if not 0 <= m <= 59:
+        return None
+    if m == 0:
+        if second is None or int(second) == 0:
+            return spoken + "整"
+        spoken += "零分"
+    else:
+        spoken += ("零" if len(minute) == 2 and minute.startswith("0") else "") + _zh_cardinal(m) + "分"
+    if second is not None:
+        s = int(second)
+        if not 0 <= s <= 59:
+            return None
+        if s:
+            spoken += ("零" if len(second) == 2 and second.startswith("0") else "") + _zh_cardinal(s) + "秒"
+    return spoken
+
+
+def _zh_date_parts(year: str, month: str, day: str | None, suffix: str = "日") -> str | None:
+    m = int(month)
+    if not 1 <= m <= 12:
+        return None
+    spoken = f"{_zh_year(year)}年{_zh_cardinal(m)}月"
+    if day is not None:
+        d = int(day)
+        if not 1 <= d <= 31:
+            return None
+        spoken += f"{_zh_cardinal(d)}{suffix}"
+    return spoken
+
+
+def _is_chinese_tts(text: str, language: str | None) -> bool:
+    primary = (language or "").strip().lower().replace("_", "-").split("-")[0]
+    if primary in {"zh", "chinese", "cmn", "yue"}:
+        return True
+    if primary in {"", "auto", "none"}:
+        return _CJK_TEXT.search(text) is not None
+    return False
+
+
+def verbalize_chinese_dates_and_times(text: str, language: str | None = None) -> str:
+    """Expand Arabic date/clock forms into Chinese words for TTS.
+
+    Only runs for Chinese speech (explicit Chinese language or Chinese prose in
+    automatic mode). Dates like ``2026年12月23日`` become
+    ``二零二六年十二月二十三日``; clock times like ``15:30`` become
+    ``十五点三十分``. Math prose and non-Chinese speech are left untouched.
+    """
+    if not text or not _is_chinese_tts(text, language):
+        return text
+
+    def replace_cn_date(match: re.Match[str]) -> str:
+        spoken = _zh_date_parts(
+            match.group(1), match.group(2), match.group(3), match.group(4) or "日"
+        )
+        return spoken or match.group()
+
+    def replace_iso_datetime(match: re.Match[str]) -> str:
+        date = _zh_date_parts(match.group(1), match.group(2), match.group(3))
+        clock = _zh_clock(match.group(4), match.group(5), match.group(6))
+        if date is None or clock is None:
+            return match.group()
+        return f"{date} {clock}"
+
+    def replace_iso_date(match: re.Match[str]) -> str:
+        spoken = _zh_date_parts(match.group(1), match.group(2), match.group(3))
+        return spoken or match.group()
+
+    def replace_year(match: re.Match[str]) -> str:
+        return f"{_zh_year(match.group(1))}年"
+
+    def replace_month_day(match: re.Match[str]) -> str:
+        m = int(match.group(1))
+        d = int(match.group(2))
+        if not (1 <= m <= 12 and 1 <= d <= 31):
+            return match.group()
+        return f"{_zh_cardinal(m)}月{_zh_cardinal(d)}{match.group(3)}"
+
+    def replace_month(match: re.Match[str]) -> str:
+        m = int(match.group(1))
+        if not 1 <= m <= 12:
+            return match.group()
+        return f"{_zh_cardinal(m)}月"
+
+    def replace_day(match: re.Match[str]) -> str:
+        d = int(match.group(1))
+        if not 1 <= d <= 31:
+            return match.group()
+        return f"{_zh_cardinal(d)}{match.group(2)}"
+
+    def replace_colon_time(match: re.Match[str]) -> str:
+        spoken = _zh_clock(match.group(1), match.group(2), match.group(3))
+        return spoken or match.group()
+
+    def replace_dian_full(match: re.Match[str]) -> str:
+        spoken = _zh_clock(match.group(1), match.group(2), match.group(3))
+        return spoken or match.group()
+
+    def replace_dian_half(match: re.Match[str]) -> str:
+        h = int(match.group(1))
+        if not 0 <= h <= 24:
+            return match.group()
+        return f"{_zh_cardinal(h)}点半"
+
+    def replace_dian_hour(match: re.Match[str]) -> str:
+        h = int(match.group(1))
+        if not 0 <= h <= 24:
+            return match.group()
+        return f"{_zh_cardinal(h)}点"
+
+    out = _ZH_CN_FULL_DATE.sub(replace_cn_date, text)
+    out = _ZH_ISO_DATETIME.sub(replace_iso_datetime, out)
+    out = _ZH_ISO_DATE.sub(replace_iso_date, out)
+    out = _ZH_YEAR.sub(replace_year, out)
+    out = _ZH_MONTH_DAY.sub(replace_month_day, out)
+    out = _ZH_MONTH.sub(replace_month, out)
+    out = _ZH_DAY.sub(replace_day, out)
+    out = _ZH_COLON_TIME.sub(replace_colon_time, out)
+    out = _ZH_DIAN_FULL.sub(replace_dian_full, out)
+    out = _ZH_DIAN_HALF.sub(replace_dian_half, out)
+    out = _ZH_DIAN_HOUR.sub(replace_dian_hour, out)
+    out = _ZH_SHI_FULL.sub(replace_dian_full, out)
+    return out
+
+
 def _skip_ws(s: str, i: int) -> int:
     n = len(s)
     while i < n and s[i].isspace():
@@ -954,4 +1153,4 @@ def verbalize_latex_for_speech(
     return spoken
 
 
-__all__ = ["verbalize_latex_for_speech"]
+__all__ = ["verbalize_chinese_dates_and_times", "verbalize_latex_for_speech"]

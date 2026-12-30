@@ -71,7 +71,9 @@ def _load_eval_dataset(dataset: str) -> EvalDataset:
     try:
         return load_dataset(dataset)
     except EvalDatasetError as exc:
-        console.print(f"[red]{exc}[/]")
+        # Error lines carry file paths and case numbers people grep for;
+        # soft-wrapping at console width would split them mid-token.
+        console.print(f"[red]{exc}[/]", soft_wrap=True)
         raise typer.Exit(code=1) from exc
 
 
