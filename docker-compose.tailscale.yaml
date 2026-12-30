@@ -1,0 +1,107 @@
+# ============================================
+# DeepTutor Docker Compose — Tailscale + host-local services
+# ============================================
+# Overlay on docker-compose.yml, shaped around this machine's reality:
+#
+#   * `tailscale serve` proxies https://wc.tailced3d1.ts.net -> 127.0.0.1:3782,
+#     so the frontend MUST keep occupying 127.0.0.1:3782.
+#   * The active model profiles talk to host services bound to 127.0.0.1
+#     only — Ollama (:11434), SearXNG (:8888), Clash proxy (:7897) — which a
+#     bridge-networked container cannot reach even via host.docker.internal.
+#     The main container therefore runs with network_mode: host and every
+#     existing localhost config keeps working untouched.
+#   * Sidecars stay on the internal bridge network; the host-networked main
+#     container reaches them through 127.0.0.1 publications instead of
+#     service names.
+#
+# Usage (always through the wrapper so ports render from system.json):
+#   python scripts/docker_compose.py -f docker-compose.yml -f docker-compose.tailscale.yaml up -d
+# ============================================
+
+services:
+  deeptutor:
+    # Deterministic tag matching the manual proxy build (below) so compose
+    # up never silently rebuilds without the proxy args.
+    image: deeptutor:latest
+    build:
+      # This machine's build network needs the host Clash proxy for
+      # pypi/npm/rustup/apt; --network host makes 127.0.0.1:7897 reachable.
+      network: host
+      args:
+        http_proxy: http://127.0.0.1:7897
+        https_proxy: http://127.0.0.1:7897
+        HTTP_PROXY: http://127.0.0.1:7897
+        HTTPS_PROXY: http://127.0.0.1:7897
+        no_proxy: localhost,127.0.0.1,deb.debian.org
+    # Host networking: localhost (Ollama/SearXNG/Clash) and the frontend's
+    # 3782 listener both resolve exactly as they do for a bare-metal run.
+    # `ports` is incompatible here — the entrypoint binds 0.0.0.0:8001/3782
+    # directly on the host, same exposure as the previous bare-metal setup.
+    network_mode: host
+    ports: !reset []
+    networks: !reset []
+    environment:
+      # Startup extras install (install_extras.py) shells out to pip; direct
+      # pypi is unreliable on this network, so use the TUNA mirror.
+      - PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+      # IM channel SDKs (WeChat/Feishu/Telegram/...) — idempotent, re-applied
+      # on every start; see the note on DEEPTUTOR_EXTRAS in docker-compose.yml.
+      - DEEPTUTOR_EXTRAS=partners
+      # The runner sidecar lives on the bridge network, so reach it via its
+      # loopback publication (below) instead of the service name.
+      - DEEPTUTOR_SANDBOX_RUNNER_URL=http://127.0.0.1:8900
+
+  # ============================================
+  # SenseVoice — local speech-to-text sidecar
+  # ============================================
+  # Serves the OpenAI-compatible /v1/audio/transcriptions endpoint used by
+  # the voice pipeline. Published on the host's 127.0.0.1:8002 — the exact
+  # binding the previous standalone container used, so the STT profile's
+  # localhost:8002 base_url keeps working unchanged. Models are baked in.
+  sensevoice:
+    image: deeptutor-sensevoice:latest
+    container_name: deeptutor-sensevoice
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8002:8000"
+    environment:
+      - SENSEVOICE_DEVICE=cpu
+      - SENSEVOICE_THREADS=8
+      - MAX_UPLOAD_MB=50
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health',timeout=5).status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - deeptutor-network
+
+  sandbox-runner:
+    # Deterministic tag matching the manual proxy build; proxy build args
+    # mirror the main service above (pip needs the host Clash proxy here too).
+    image: deeptutor-sandbox-runner:latest
+    build:
+      network: host
+      args:
+        http_proxy: http://127.0.0.1:7897
+        https_proxy: http://127.0.0.1:7897
+        HTTP_PROXY: http://127.0.0.1:7897
+        HTTPS_PROXY: http://127.0.0.1:7897
+        no_proxy: localhost,127.0.0.1,deb.debian.org
+    # Published so the host-networked main container can route untrusted exec
+    # to it (DEEPTUTOR_SANDBOX_RUNNER_URL above). Loopback only.
+    ports: !override
+      - "127.0.0.1:8900:8900"
+
+  redis:
+    # Loopback publication for parity: the coordination backend is optional
+    # and off by default, but if redis coordination is ever enabled it should
+    # reach redis the same way the bare-metal run would.
+    ports: !override
+      - "127.0.0.1:6379:6379"
+
+  pocketbase:
+    ports: !override
+      - "127.0.0.1:${DEEPTUTOR_DOCKER_POCKETBASE_PORT:-8090}:8090"
