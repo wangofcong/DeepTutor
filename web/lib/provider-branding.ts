@@ -70,6 +70,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   unifically: { file: "unifically.webp" },
   vllm: { file: "vllm-color.svg" },
   volcengine: { file: "volcengine-color.svg" },
+  volcengine_agent_plan: { file: "volcengine-color.svg" },
   volcengine_coding_plan: { file: "volcengine-color.svg" },
   volcengine_speech: { file: "volcengine-color.svg" },
   webrouter: { file: "webrouter.png" },
@@ -102,6 +103,7 @@ const PROVIDER_ALIASES: Readonly<Record<string, string>> = {
   "api route": "api_route",
   "future_infra": "futureinfra",
   "volcenginecodingplan": "volcengine_coding_plan",
+  "volcengineagentplan": "volcengine_agent_plan",
   "bytepluscodingplan": "byteplus_coding_plan"
 };
 
@@ -109,6 +111,7 @@ const CHINESE_NAMES: Readonly<Record<string, { name: string; labels: string[] }>
   aihubmix: {"name": "推理时代", "labels": ["AiHubMix"]},
   siliconflow: {"name": "硅基流动", "labels": ["SiliconFlow"]},
   volcengine: {"name": "火山引擎", "labels": ["VolcEngine", "Volcengine Ark", "Volcengine Ark (Seedream)", "Volcengine Ark (Seedance)"]},
+  volcengine_agent_plan: {"name": "火山引擎", "labels": ["VolcEngine Agent Plan"]},
   volcengine_coding_plan: {"name": "火山引擎", "labels": ["VolcEngine Coding Plan"]},
   volcengine_speech: {"name": "火山引擎豆包语音", "labels": ["Volcengine Speech (Doubao)"]},
   deepseek: {"name": "深度求索", "labels": ["DeepSeek"]},

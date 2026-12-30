@@ -26,6 +26,7 @@ THINKING_OFF_EFFORTS = frozenset({"none", "minimal", "minimum"})
 _PROVIDER_THINKING_STYLES = {
     "deepseek": "thinking_type",
     "volcengine": "thinking_type",
+    "volcengine_agent_plan": "thinking_type",
     "volcengine_coding_plan": "thinking_type",
     "byteplus": "thinking_type",
     "byteplus_coding_plan": "thinking_type",
@@ -335,6 +336,7 @@ _TOGGLE_ONLY_PROVIDERS = frozenset(
         "deepseek",
         "dashscope",
         "volcengine",
+        "volcengine_agent_plan",
         "volcengine_coding_plan",
         "byteplus",
         "byteplus_coding_plan",
@@ -349,6 +351,7 @@ _BINARY_MINIMAL_OFF_PROVIDERS = frozenset(
         "deepseek",
         "dashscope",
         "volcengine",
+        "volcengine_agent_plan",
         "volcengine_coding_plan",
         "byteplus",
         "byteplus_coding_plan",

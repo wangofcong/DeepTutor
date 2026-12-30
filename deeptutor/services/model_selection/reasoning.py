@@ -99,6 +99,7 @@ def supported_reasoning_efforts(
     elif provider in {
         "deepseek",
         "volcengine",
+        "volcengine_agent_plan",
         "volcengine_coding_plan",
         "byteplus",
         "byteplus_coding_plan",

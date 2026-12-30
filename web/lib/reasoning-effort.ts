@@ -90,6 +90,7 @@ const OPENAI_PROVIDERS = new Set([
 const BINARY_THINKING_PROVIDERS = new Set([
   "deepseek",
   "volcengine",
+  "volcengine_agent_plan",
   "volcengine_coding_plan",
   "byteplus",
   "byteplus_coding_plan",
