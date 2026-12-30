@@ -50,7 +50,6 @@ import {
 import { organizeSessionTree } from "@/lib/session-organization";
 import { matches } from "@/components/sidebar/NavigationPrimitives";
 import {
-  RecordGroups,
   RecordTime,
   type RecordView,
 } from "@/components/sidebar/RecordList";
@@ -1000,32 +999,47 @@ export default function OrganizedSessionList({
   if (timeline) {
     const time = (row: SessionSummary) =>
       timeline.sort === "createdAt" ? row.created_at : row.updated_at;
-    // Filed conversations live under their group section above, so the date
-    // buckets keep only what is not filed — same reading as the plain list.
+    // Filed conversations live under their group section above; everything
+    // else lands in one flat "Ungrouped" section. Day buckets are gone on
+    // purpose — a conversation's position no longer shifts as time passes,
+    // and the group section is the only structure the list claims.
     const found = unfiledRoots.filter((row) =>
       matches(displaySessionTitle(row.title, placeholderLabel), timeline.query),
     );
+    const pinnedRows = found.filter((row) => row.preferences?.pinned);
+    const ungroupedRows = found
+      .filter((row) => !row.preferences?.pinned)
+      .sort((a, b) => time(b) - time(a));
+    const showUngroupedHeader = folderTree.primaries.length > 0;
     return (
       <div className="py-0.5">
         {workspaceMoveError && <p role="alert" className="px-2 py-1 text-xs text-[var(--destructive)]">{workspaceMoveError}</p>}
         {renderFolderSection()}
-        <RecordGroups
-          rows={found
-            .filter((row) => !row.preferences?.pinned)
-            .sort((a, b) => time(b) - time(a))}
-          lead={{
-            label: t("navigation.pinned"),
-            rows: found.filter((row) => row.preferences?.pinned),
-          }}
-          view={timeline}
-          time={time}
-          renderRow={(row) => renderRow(row)}
-          empty={
+        {pinnedRows.length > 0 && (
+          <section className="dt-record-group">
+            <h2>{t("navigation.pinned")}</h2>
+            {pinnedRows.map((row) => renderRow(row))}
+          </section>
+        )}
+        <section className="dt-record-group">
+          {showUngroupedHeader ? <h2>{t("Ungrouped")}</h2> : null}
+          {ungroupedRows.slice(0, timeline.limit).map((row) => renderRow(row))}
+          {!ungroupedRows.length && !pinnedRows.length ? (
             <p className="dt-navigation-empty">
               {timeline.query ? t("navigation.noResults") : emptyLabel ?? t("navigation.noSessions")}
             </p>
-          }
-        />
+          ) : null}
+          {ungroupedRows.length > timeline.limit ? (
+            <button
+              type="button"
+              className="dt-navigation-row w-full"
+              onClick={timeline.more}
+            >
+              <ChevronDown size={15} />
+              {t("Show more")}
+            </button>
+          ) : null}
+        </section>
         {folderDialogNode}
         {folderDeleteNode}
       </div>
