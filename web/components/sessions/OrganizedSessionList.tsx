@@ -77,6 +77,13 @@ import {
   writeCollapsedGroups,
 } from "@/lib/sidebar-layout";
 
+/**
+ * The Ungrouped section folds via the same persisted set as the entry
+ * groups, under this sentinel id — real group ids are session/topic/
+ * collection ids, so they can never collide with it.
+ */
+const UNGROUPED_SECTION_ID = "__ungrouped__";
+
 interface OrganizedSessionListProps {
   sessions: SessionSummary[];
   /**
@@ -1011,6 +1018,9 @@ export default function OrganizedSessionList({
       .filter((row) => !row.preferences?.pinned)
       .sort((a, b) => time(b) - time(a));
     const showUngroupedHeader = folderTree.primaries.length > 0;
+    // Sentinel id in the same persisted fold-state set the entry groups use
+    // — chat/topic/collection ids can never collide with it.
+    const ungroupedCollapsed = collapsedGroups.has(UNGROUPED_SECTION_ID);
     return (
       <div className="py-0.5">
         {workspaceMoveError && <p role="alert" className="px-2 py-1 text-xs text-[var(--destructive)]">{workspaceMoveError}</p>}
@@ -1022,23 +1032,55 @@ export default function OrganizedSessionList({
           </section>
         )}
         <section className="dt-record-group">
-          {showUngroupedHeader ? <h2>{t("Ungrouped")}</h2> : null}
-          {ungroupedRows.slice(0, timeline.limit).map((row) => renderRow(row))}
-          {!ungroupedRows.length && !pinnedRows.length ? (
-            <p className="dt-navigation-empty">
-              {timeline.query ? t("navigation.noResults") : emptyLabel ?? t("navigation.noSessions")}
-            </p>
-          ) : null}
-          {ungroupedRows.length > timeline.limit ? (
+          {showUngroupedHeader ? (
             <button
               type="button"
-              className="dt-navigation-row w-full"
-              onClick={timeline.more}
+              onClick={() => toggleGroup(UNGROUPED_SECTION_ID)}
+              aria-expanded={!ungroupedCollapsed}
+              style={{
+                padding: "8px var(--dt-nav-pad-x) 4px",
+                fontSize: "var(--dt-nav-label)",
+              }}
+              className="group/ungrouped flex w-full items-center gap-1.5 rounded-lg text-left font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
             >
-              <ChevronDown size={15} />
-              {t("Show more")}
+              <span className="min-w-0 truncate">{t("Ungrouped")}</span>
+              {/* Same caret-follows-the-words treatment as the entry groups
+                  above; the count only appears once folded. */}
+              <ChevronDown
+                size={11}
+                strokeWidth={2}
+                className={`shrink-0 opacity-50 transition-[transform,opacity] duration-150 group-hover/ungrouped:opacity-80 ${
+                  ungroupedCollapsed ? "-rotate-90" : ""
+                }`}
+              />
+              <span className="flex-1" />
+              {ungroupedCollapsed ? (
+                <span className="shrink-0 text-[10.5px] tabular-nums opacity-50">
+                  {ungroupedRows.length}
+                </span>
+              ) : null}
             </button>
           ) : null}
+          {ungroupedCollapsed ? null : (
+            <>
+              {ungroupedRows.slice(0, timeline.limit).map((row) => renderRow(row))}
+              {!ungroupedRows.length && !pinnedRows.length ? (
+                <p className="dt-navigation-empty">
+                  {timeline.query ? t("navigation.noResults") : emptyLabel ?? t("navigation.noSessions")}
+                </p>
+              ) : null}
+              {ungroupedRows.length > timeline.limit ? (
+                <button
+                  type="button"
+                  className="dt-navigation-row w-full"
+                  onClick={timeline.more}
+                >
+                  <ChevronDown size={15} />
+                  {t("Show more")}
+                </button>
+              ) : null}
+            </>
+          )}
         </section>
         {folderDialogNode}
         {folderDeleteNode}
