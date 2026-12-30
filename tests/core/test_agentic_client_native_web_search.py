@@ -59,6 +59,54 @@ def test_ark_sibling_model_keeps_openai_path() -> None:
     assert adapter is None
 
 
+def test_ark_profile_default_v3_base_swaps_to_anthropic_base() -> None:
+    """A profile resolved to the spec's OpenAI-compat base must not 404.
+
+    Ark's default profile URL is ``.../api/plan/v3``; appending
+    ``/v1/messages`` to it fails, so the native routing swaps in the spec's
+    Anthropic endpoint. A custom base URL is respected as-is.
+    """
+    spec = find_by_name("volcengine_agent_plan")
+
+    class FakeAnthropicProvider:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.api_base = kwargs.get("api_base")
+
+    import deeptutor.services.llm.provider_core as provider_core
+
+    original = provider_core.AnthropicProvider
+    provider_core.AnthropicProvider = FakeAnthropicProvider
+    try:
+        adapter = _build_native_provider_adapter(
+            LLMClientConfig(
+                binding="volcengine_agent_plan",
+                model="doubao-seed-2.0-mini",
+                api_key="k",
+                base_url=spec.default_api_base,  # .../api/plan/v3
+                api_format="auto",
+            ),
+            spec,
+            "openai",
+        )
+        assert adapter._provider.api_base == "https://ark.cn-beijing.volces.com/api/plan"
+
+        custom = _build_native_provider_adapter(
+            LLMClientConfig(
+                binding="volcengine_agent_plan",
+                model="doubao-seed-2.0-mini",
+                api_key="k",
+                base_url="https://my-proxy.example.com/api/plan/v3",
+                api_format="auto",
+            ),
+            spec,
+            "openai",
+        )
+        assert custom._provider.api_base == "https://my-proxy.example.com/api/plan/v3"
+    finally:
+        provider_core.AnthropicProvider = original
+
+
 def test_deepseek_native_model_keeps_responses_path() -> None:
     spec = find_by_name("deepseek")
     adapter = _build_native_provider_adapter(

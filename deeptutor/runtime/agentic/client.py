@@ -495,7 +495,17 @@ def _build_native_provider_adapter(
         # gateway's anthropic base, regardless of the profile's default format.
         from dataclasses import replace as _dc_replace
 
-        return _build_anthropic_adapter(_dc_replace(config, api_format="anthropic"), spec)
+        # The profile resolves to the spec's default (OpenAI-compat) base —
+        # e.g. Ark's .../api/plan/v3. Appending /v1/messages to that path
+        # 404s, so swap in the spec's Anthropic endpoint unless the user
+        # pointed the profile at a custom URL.
+        anthropic_base = spec.default_api_base_for("anthropic")
+        base_url = config.base_url
+        if base_url and anthropic_base and base_url.rstrip("/") == spec.default_api_base.rstrip("/"):
+            base_url = ""
+        return _build_anthropic_adapter(
+            _dc_replace(config, api_format="anthropic", base_url=base_url), spec
+        )
     if matches_native and not config.api_version:
         # DeepSeek's native web search is a Responses-only capability. Route
         # the supported model through the provider adapter; sibling models
