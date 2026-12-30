@@ -187,9 +187,16 @@ class ClaudeCodeProvider(LLMProvider):
     regular ``tool_calls`` response so DeepTutor's dispatcher executes it.
     """
 
-    def __init__(self, default_model: str | None = DEFAULT_CLAUDE_CODE_MODEL):
-        super().__init__(api_key=None, api_base=None)
+    def __init__(
+        self,
+        default_model: str | None = DEFAULT_CLAUDE_CODE_MODEL,
+        *,
+        api_key: str | None = None,
+        api_base: str | None = None,
+    ):
+        super().__init__(api_key=api_key or None, api_base=api_base or None)
         self.default_model = default_model or DEFAULT_CLAUDE_CODE_MODEL
+        self._env = _claude_code_env(api_key, api_base)
         self._sessions: OrderedDict[str, _ClaudeCodeSession] = OrderedDict()
         self._sessions_lock = asyncio.Lock()
         self._workspace = tempfile.TemporaryDirectory(prefix="dt-claude-provider-")
@@ -252,7 +259,13 @@ class ClaudeCodeProvider(LLMProvider):
                     on_content_delta,
                 )
             options = _build_options(
-                sdk, model, system_prompt, reasoning_effort, tools, cwd=self._workspace.name
+                sdk,
+                model,
+                system_prompt,
+                reasoning_effort,
+                tools,
+                cwd=self._workspace.name,
+                env=self._env,
             )
             stream = sdk.query(prompt=_sdk_prompt(_prompt_input(conversation)), options=options)
             try:
@@ -336,7 +349,13 @@ class ClaudeCodeProvider(LLMProvider):
                     to_close.append(existing)
 
                 options = _build_options(
-                    sdk, model, system_prompt, reasoning_effort, tools, cwd=self._workspace.name
+                    sdk,
+                    model,
+                    system_prompt,
+                    reasoning_effort,
+                    tools,
+                    cwd=self._workspace.name,
+                    env=self._env,
                 )
                 session = await _ClaudeCodeSession.start(
                     sdk=sdk, signature=signature, options=options
@@ -530,6 +549,16 @@ def _system_prompt_option(system_prompt: str, cwd: str) -> str | dict[str, str]:
     return {"type": "file", "path": str(path)}
 
 
+def _claude_code_env(api_key: str | None, api_base: str | None) -> dict[str, str]:
+    """Route the Claude Code CLI at an Anthropic-compatible endpoint when given."""
+    env: dict[str, str] = {}
+    if api_base:
+        env["ANTHROPIC_BASE_URL"] = api_base
+    if api_key:
+        env["ANTHROPIC_AUTH_TOKEN"] = api_key
+    return env
+
+
 def _build_options(
     sdk: ModuleType,
     model: str | None,
@@ -538,6 +567,7 @@ def _build_options(
     tools: list[dict[str, Any]] | None,
     *,
     cwd: str,
+    env: dict[str, str] | None = None,
 ) -> Any:
     stripped_model = _strip_model_prefix(model)
     return sdk.ClaudeAgentOptions(
@@ -552,6 +582,7 @@ def _build_options(
         setting_sources=[],
         max_turns=1,
         include_partial_messages=True,
+        **({"env": dict(env)} if env else {}),
         **_reasoning_options(reasoning_effort),
         **_build_tool_options(sdk, tools),
     )

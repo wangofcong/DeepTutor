@@ -852,3 +852,64 @@ async def test_text_after_a_rejected_tool_call_is_still_a_normal_answer(monkeypa
 
     assert response.finish_reason == "stop"
     assert response.content == "here is the answer"
+
+
+@pytest.mark.asyncio
+async def test_anthropic_compatible_endpoint_is_passed_through_cli_env(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    async def fake_query(**kwargs):
+        captured.update(kwargs)
+        yield FakeResultMessage("ok")
+
+    _install_fake_sdk(monkeypatch, query=fake_query)
+    provider = ClaudeCodeProvider(
+        default_model="doubao-seed-2.0-mini",
+        api_key="ark-test-key",
+        api_base="https://ark.cn-beijing.volces.com/api/plan",
+    )
+
+    response = await provider.chat(messages=[{"role": "user", "content": "hi"}])
+
+    assert response.content == "ok"
+    options = captured["options"].kwargs
+    assert options["model"] == "doubao-seed-2.0-mini"
+    assert options["env"] == {
+        "ANTHROPIC_BASE_URL": "https://ark.cn-beijing.volces.com/api/plan",
+        "ANTHROPIC_AUTH_TOKEN": "ark-test-key",
+    }
+
+
+@pytest.mark.asyncio
+async def test_local_login_does_not_override_cli_environment(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    async def fake_query(**kwargs):
+        captured.update(kwargs)
+        yield FakeResultMessage("ok")
+
+    _install_fake_sdk(monkeypatch, query=fake_query)
+
+    await ClaudeCodeProvider().chat(messages=[{"role": "user", "content": "hi"}])
+
+    assert "env" not in captured["options"].kwargs
+
+
+def test_claude_code_factory_passes_custom_endpoint_credentials() -> None:
+    provider = get_runtime_provider(
+        LLMConfig(
+            model="doubao-seed-2.0-mini",
+            api_key="ark-test-key",
+            base_url="https://ark.cn-beijing.volces.com/api/plan",
+            binding="claude_code",
+            provider_name="claude_code",
+        )
+    )
+
+    assert isinstance(provider, ClaudeCodeProvider)
+    assert provider.api_key == "ark-test-key"
+    assert provider.api_base == "https://ark.cn-beijing.volces.com/api/plan"
+    assert provider._env == {
+        "ANTHROPIC_BASE_URL": "https://ark.cn-beijing.volces.com/api/plan",
+        "ANTHROPIC_AUTH_TOKEN": "ark-test-key",
+    }

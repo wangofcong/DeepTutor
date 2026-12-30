@@ -128,7 +128,11 @@ def _build_runtime_provider(
     elif backend == "claude_code":
         from deeptutor.services.llm.provider_core.claude_code_provider import ClaudeCodeProvider
 
-        provider = ClaudeCodeProvider(default_model=llm_config.model)
+        provider = ClaudeCodeProvider(
+            default_model=llm_config.model,
+            api_key=api_key or None,
+            api_base=llm_config.effective_url or llm_config.base_url or None,
+        )
     elif backend == "azure_openai":
         from deeptutor.services.llm.provider_core.azure_openai_provider import AzureOpenAIProvider
 
