@@ -14,6 +14,7 @@ import {
   Check,
   Folder,
   FolderOpen,
+  Plus,
   Pencil,
   Pin,
   PinOff,
@@ -22,10 +23,13 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import type {
-  SessionOrganizationPatch,
-  SessionSummary,
+import {
+  createSessionFolder,
+  setSessionFolder,
+  type SessionOrganizationPatch,
+  type SessionSummary,
 } from "@/lib/session-api";
+import { useSessionFolders } from "@/hooks/useSessionFolders";
 import type { ChatWorkspaceRegistration } from "@/lib/workspaces-api";
 
 /** The floating card both surfaces draw these items on. */
@@ -86,7 +90,7 @@ export function SessionMenuCaption({ children }: { children: ReactNode }) {
  *  detail an organization write returns. */
 export type SessionMenuTarget = Pick<
   SessionSummary,
-  "session_id" | "preferences" | "status" | "content_workspace_id"
+  "session_id" | "preferences" | "status" | "content_workspace_id" | "folder_id"
 >;
 
 export function SessionActionsMenuItems({
@@ -136,6 +140,26 @@ export function SessionActionsMenuItems({
     onDone();
     run();
   };
+  // Two-level folders: primary groups hold secondary groups hold
+  // conversations. Fetches on mount (menus mount on open), so the list is
+  // always current as of the moment the menu appeared.
+  const { folders, supported: foldersSupported, refresh: refreshFolders } =
+    useSessionFolders();
+  const currentFolderId = session.folder_id ?? null;
+  const moveToFolder = (folderId: string | null) => {
+    void setSessionFolder(session.session_id, folderId)
+      .then(() => refreshFolders())
+      .catch(() => {});
+  };
+  const newFolderAndFile = () => {
+    const name = window.prompt(t("Group name"));
+    const trimmed = name?.trim();
+    if (!trimmed) return;
+    void createSessionFolder(trimmed)
+      .then((folder) => setSessionFolder(session.session_id, folder.id))
+      .then(() => refreshFolders())
+      .catch(() => {});
+  };
 
   return (
     <>
@@ -154,6 +178,51 @@ export function SessionActionsMenuItems({
         label={archived ? t("Restore from archive") : t("Archive")}
         onClick={act(() => onOrganize({ archived: !archived }))}
       />
+      {foldersSupported ? (
+        <>
+          <SessionMenuDivider />
+          <SessionMenuCaption>{t("Move to group")}</SessionMenuCaption>
+          <SessionMenuItem
+            icon={FolderOpen}
+            label={t("No group")}
+            disabled={running}
+            checked={!currentFolderId}
+            onClick={act(() => moveToFolder(null))}
+          />
+          {folders
+            .filter((folder) => folder.parent_id === null)
+            .map((primary) => (
+              <div key={primary.id}>
+                <SessionMenuItem
+                  icon={Folder}
+                  label={primary.name}
+                  disabled={running}
+                  checked={currentFolderId === primary.id}
+                  onClick={act(() => moveToFolder(primary.id))}
+                />
+                {folders
+                  .filter((child) => child.parent_id === primary.id)
+                  .map((child) => (
+                    <div key={child.id} className="ml-4">
+                      <SessionMenuItem
+                        icon={Folder}
+                        label={child.name}
+                        disabled={running}
+                        checked={currentFolderId === child.id}
+                        onClick={act(() => moveToFolder(child.id))}
+                      />
+                    </div>
+                  ))}
+              </div>
+            ))}
+          <SessionMenuItem
+            icon={Plus}
+            label={t("New group…")}
+            disabled={running}
+            onClick={act(newFolderAndFile)}
+          />
+        </>
+      ) : null}
       {extra}
       {/* Filing a conversation from the list it is filed in. Archived
           workspaces are left out: they keep the conversations they have and

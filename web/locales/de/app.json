@@ -7048,5 +7048,14 @@
   "This browser cannot receive push notifications. iOS Safari requires the app to be added to the home screen first.": "Dieser Browser kann keine Push-Benachrichtigungen empfangen. iOS Safari verlangt, dass die App zuerst zum Homescreen hinzugefügt wird.",
   "Notification permission was denied. Re-enable it in the browser's site settings first.": "Die Benachrichtigungsberechtigung wurde abgelehnt. Aktiviere sie zuerst in den Website-Einstellungen des Browsers wieder.",
   "The notification service could not be reached. Is the backend running?": "Der Benachrichtigungsdienst ist nicht erreichbar. Läuft das Backend?",
-  "Could not enable push notifications in this browser.": "Push-Benachrichtigungen konnten in diesem Browser nicht aktiviert werden."
+  "Could not enable push notifications in this browser.": "Push-Benachrichtigungen konnten in diesem Browser nicht aktiviert werden.",
+  "Move to group": "In Gruppe verschieben",
+  "No group": "Keine Gruppe",
+  "New group…": "Neue Gruppe…",
+  "New subgroup": "Neue Untergruppe",
+  "Rename group": "Gruppe umbenennen",
+  "Delete this group? Its conversations stay, ungrouped.": "Diese Gruppe löschen? Die Gespräche bleiben ohne Gruppe erhalten.",
+  "Group actions": "Gruppenaktionen",
+  "Expand group": "Gruppe ausklappen",
+  "Collapse group": "Gruppe einklappen"
 }

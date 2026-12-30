@@ -479,6 +479,24 @@ class SQLiteSessionStore:
                     category_id INTEGER NOT NULL REFERENCES notebook_categories(id) ON DELETE CASCADE,
                     PRIMARY KEY (entry_id, category_id)
                 );
+
+                -- Chat session folders, two levels deep: a root folder
+                -- (parent_id NULL) is a primary group; its children are
+                -- secondary groups. Depth is enforced in the store methods,
+                -- not by the schema. Sessions reference folders via
+                -- sessions.folder_id (added by migration below; no FK here
+                -- because SQLite cannot add a REFERENCES clause with ALTER
+                -- TABLE — the store validates the id instead).
+                CREATE TABLE IF NOT EXISTS session_folders (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    parent_id TEXT REFERENCES session_folders(id) ON DELETE CASCADE,
+                    position REAL NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_session_folders_parent
+                    ON session_folders(parent_id, position);
                 """
             )
             submission_columns = {
@@ -491,6 +509,8 @@ class SQLiteSessionStore:
                 conn.execute("ALTER TABLE sessions ADD COLUMN preferences_json TEXT DEFAULT '{}'")
             if "deleted_at" not in columns:
                 conn.execute("ALTER TABLE sessions ADD COLUMN deleted_at REAL DEFAULT NULL")
+            if "folder_id" not in columns:
+                conn.execute("ALTER TABLE sessions ADD COLUMN folder_id TEXT")
             self._migrate_workspace_preferences(conn)
             if "kind" in columns:
                 try:
@@ -3075,6 +3095,7 @@ class SQLiteSessionStore:
             s.compressed_summary,
             s.summary_up_to_msg_id,
             s.preferences_json,
+            s.folder_id,
             COUNT(CASE WHEN m.role != 'system' THEN 1 END) AS message_count,
             COALESCE(
                 (SELECT t.status FROM turns t WHERE t.session_id = s.id
@@ -3446,6 +3467,201 @@ class SQLiteSessionStore:
         redact_private_message_metadata(session["messages"])
         session["active_turns"] = await self.list_active_turns(session_id)
         return session
+
+    # ── Session folders (two-level: primary / secondary groups) ───────
+
+    @staticmethod
+    def _folder_row_payload(row: sqlite3.Row) -> dict[str, Any]:
+        return dict(row)
+
+    def _list_folders_sync(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT f.id, f.name, f.parent_id, f.position, f.created_at,
+                       (SELECT COUNT(*) FROM sessions s
+                         WHERE s.folder_id = f.id AND s.deleted_at IS NULL
+                           AND s.id NOT LIKE 'imported\\_%' ESCAPE '\\'
+                       ) AS session_count
+                FROM session_folders f
+                ORDER BY f.position ASC, f.created_at ASC, f.id ASC
+                """
+            ).fetchall()
+        return [self._folder_row_payload(row) for row in rows]
+
+    def _validate_folder_parent_sync(
+        self, conn: sqlite3.Connection, parent_id: str | None
+    ) -> None:
+        """Folders are two levels deep: a parent must itself be a root."""
+        if parent_id is None:
+            return
+        row = conn.execute(
+            "SELECT parent_id FROM session_folders WHERE id = ?", (parent_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"parent folder not found: {parent_id}")
+        if row["parent_id"] is not None:
+            raise ValueError("folders are limited to two levels (primary → secondary)")
+
+    def _create_folder_sync(self, name: str, parent_id: str | None) -> dict[str, Any]:
+        name = str(name or "").strip()
+        if not name:
+            raise ValueError("folder name must not be empty")
+        if len(name) > 100:
+            raise ValueError("folder name must be at most 100 characters")
+        with self._connect() as conn:
+            self._validate_folder_parent_sync(conn, parent_id)
+            duplicate = conn.execute(
+                "SELECT 1 FROM session_folders WHERE name = ? AND parent_id IS ?",
+                (name, parent_id),
+            ).fetchone()
+            if duplicate:
+                raise ValueError(f"folder '{name}' already exists at this level")
+            next_position = conn.execute(
+                "SELECT COALESCE(MAX(position), 0) + 1 FROM session_folders WHERE parent_id IS ?",
+                (parent_id,),
+            ).fetchone()[0]
+            folder_id = uuid.uuid4().hex
+            conn.execute(
+                """
+                INSERT INTO session_folders (id, name, parent_id, position, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (folder_id, name, parent_id, next_position, time.time()),
+            )
+            conn.commit()
+        return {
+            "id": folder_id,
+            "name": name,
+            "parent_id": parent_id,
+            "position": next_position,
+            "session_count": 0,
+        }
+
+    def _rename_folder_sync(self, folder_id: str, name: str) -> bool:
+        name = str(name or "").strip()
+        if not name:
+            raise ValueError("folder name must not be empty")
+        if len(name) > 100:
+            raise ValueError("folder name must be at most 100 characters")
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT parent_id FROM session_folders WHERE id = ?", (folder_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            duplicate = conn.execute(
+                "SELECT 1 FROM session_folders WHERE name = ? AND parent_id IS ? AND id != ?",
+                (name, row["parent_id"], folder_id),
+            ).fetchone()
+            if duplicate:
+                raise ValueError(f"folder '{name}' already exists at this level")
+            cur = conn.execute(
+                "UPDATE session_folders SET name = ? WHERE id = ?", (name, folder_id)
+            )
+            conn.commit()
+        return cur.rowcount > 0
+
+    def _move_folder_sync(self, folder_id: str, new_parent_id: str | None) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT parent_id FROM session_folders WHERE id = ?", (folder_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            if new_parent_id == folder_id:
+                raise ValueError("a folder cannot contain itself")
+            self._validate_folder_parent_sync(conn, new_parent_id)
+            duplicate = conn.execute(
+                "SELECT 1 FROM session_folders WHERE name = ("
+                "  SELECT name FROM session_folders WHERE id = ?"
+                ") AND parent_id IS ? AND id != ?",
+                (folder_id, new_parent_id, folder_id),
+            ).fetchone()
+            if duplicate:
+                raise ValueError("a folder with this name already exists at the target level")
+            next_position = conn.execute(
+                "SELECT COALESCE(MAX(position), 0) + 1 FROM session_folders WHERE parent_id IS ?",
+                (new_parent_id,),
+            ).fetchone()[0]
+            cur = conn.execute(
+                "UPDATE session_folders SET parent_id = ?, position = ? WHERE id = ?",
+                (new_parent_id, next_position, folder_id),
+            )
+            conn.commit()
+        return cur.rowcount > 0
+
+    def _delete_folder_sync(self, folder_id: str) -> bool:
+        """Delete a folder; promote its children to root and unfile its sessions.
+
+        Sessions in promoted children keep pointing at them, so a secondary
+        group survives its parent's deletion as a primary one.
+        """
+        with self._connect() as conn:
+            exists = conn.execute(
+                "SELECT 1 FROM session_folders WHERE id = ?", (folder_id,)
+            ).fetchone()
+            if not exists:
+                return False
+            conn.execute(
+                "UPDATE session_folders SET parent_id = NULL, position = position + 10000 "
+                "WHERE parent_id = ?",
+                (folder_id,),
+            )
+            conn.execute("UPDATE sessions SET folder_id = NULL WHERE folder_id = ?", (folder_id,))
+            conn.execute("DELETE FROM session_folders WHERE id = ?", (folder_id,))
+            conn.commit()
+        return True
+
+    def _reorder_folders_sync(self, ordered_ids: list[str]) -> bool:
+        ids = [str(item or "").strip() for item in ordered_ids if str(item or "").strip()]
+        if not ids:
+            return False
+        with self._connect() as conn:
+            for position, folder_id in enumerate(ids, start=1):
+                conn.execute(
+                    "UPDATE session_folders SET position = ? WHERE id = ?",
+                    (position, folder_id),
+                )
+            conn.commit()
+        return True
+
+    def _set_session_folder_sync(self, session_id: str, folder_id: str | None) -> bool:
+        with self._connect() as conn:
+            if folder_id is not None:
+                exists = conn.execute(
+                    "SELECT 1 FROM session_folders WHERE id = ?", (folder_id,)
+                ).fetchone()
+                if not exists:
+                    raise ValueError(f"folder not found: {folder_id}")
+            cur = conn.execute(
+                "UPDATE sessions SET folder_id = ?, updated_at = updated_at "
+                "WHERE id = ? AND deleted_at IS NULL",
+                (folder_id, session_id),
+            )
+            conn.commit()
+        return cur.rowcount > 0
+
+    async def list_folders(self) -> list[dict[str, Any]]:
+        return await self._run(self._list_folders_sync)
+
+    async def create_folder(self, name: str, parent_id: str | None = None) -> dict[str, Any]:
+        return await self._run(self._create_folder_sync, name, parent_id)
+
+    async def rename_folder(self, folder_id: str, name: str) -> bool:
+        return await self._run(self._rename_folder_sync, folder_id, name)
+
+    async def move_folder(self, folder_id: str, new_parent_id: str | None) -> bool:
+        return await self._run(self._move_folder_sync, folder_id, new_parent_id)
+
+    async def delete_folder(self, folder_id: str) -> bool:
+        return await self._run(self._delete_folder_sync, folder_id)
+
+    async def reorder_folders(self, ordered_ids: list[str]) -> bool:
+        return await self._run(self._reorder_folders_sync, list(ordered_ids))
+
+    async def set_session_folder(self, session_id: str, folder_id: str | None) -> bool:
+        return await self._run(self._set_session_folder_sync, session_id, folder_id)
 
     # ── Notebook entries ──────────────────────────────────────────────
 

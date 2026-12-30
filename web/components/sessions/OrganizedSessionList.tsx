@@ -6,8 +6,12 @@ import { createPortal } from "react-dom";
 import {
   ChevronDown,
   ChevronRight,
+  Folder,
   MessagesSquare,
   MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
   Unlink,
   Pin,
   RotateCcw,
@@ -22,6 +26,7 @@ import { useTaskBoard } from "@/lib/task-board-store";
 import { sessionTaskLinks, setTaskStatusLink } from "@/lib/task-board-api";
 import { notify } from "@/lib/notifications";
 import { useUnreadSessions } from "@/lib/session-unread";
+import { notifySessionsChanged } from "@/lib/session-events";
 import type { ChatWorkspaceRegistration } from "@/lib/workspaces-api";
 import type { MasteryTopicLabel } from "@/lib/learning-api";
 import type { ReadingCollectionLabel } from "@/lib/reading-workspace-api";
@@ -30,6 +35,18 @@ import type {
   SessionSummary,
 } from "@/lib/session-api";
 import { sessionWorkspaceId } from "@/lib/session-api";
+import {
+  buildFolderTree,
+  readFolderCollapsed,
+  writeFolderCollapsed,
+  useSessionFolders,
+} from "@/hooks/useSessionFolders";
+import {
+  deleteSessionFolder,
+  createSessionFolder,
+  renameSessionFolder,
+  type SessionFolder,
+} from "@/lib/session-api";
 import { organizeSessionTree } from "@/lib/session-organization";
 import { matches } from "@/components/sidebar/NavigationPrimitives";
 import {
@@ -167,12 +184,45 @@ export default function OrganizedSessionList({
     new Set(),
   );
   const menuRootRef = useRef<HTMLDivElement>(null);
-  const menuAnchorRef = useRef<HTMLButtonElement | null>(null);
+  const menuAnchorRef = useRef<HTMLElement | null>(null);
 
   const { roots, childrenByParent } = useMemo(
     () => organizeSessionTree(sessions, nested, liveSessionIds),
     [liveSessionIds, nested, sessions],
   );
+
+  // Two-level sidebar folders. Filed conversations render under their group
+  // (below); everything the user has not filed keeps the list above.
+  // Folders are SQLite-store only — an unsupported backend keeps the feature
+  // entirely out of the list.
+  const { folders, supported: foldersSupported, refresh: refreshFolders } =
+    useSessionFolders();
+  const foldersById = useMemo(
+    () => new Map(folders.map((folder) => [folder.id, folder])),
+    [folders],
+  );
+  const folderTree = useMemo(() => buildFolderTree(folders), [folders]);
+  const unfiledRoots = useMemo(
+    () =>
+      foldersSupported && foldersById.size > 0
+        ? roots.filter(
+            (row) => !row.folder_id || !foldersById.has(row.folder_id),
+          )
+        : roots,
+    [roots, foldersSupported, foldersById],
+  );
+  const sessionsByFolder = useMemo(() => {
+    const map = new Map<string, SessionSummary[]>();
+    if (foldersById.size > 0) {
+      for (const row of roots) {
+        if (!row.folder_id || !foldersById.has(row.folder_id)) continue;
+        const rows = map.get(row.folder_id) ?? [];
+        rows.push(row);
+        map.set(row.folder_id, rows);
+      }
+    }
+    return map;
+  }, [roots, foldersById]);
 
   // Whether to reserve the disclosure column at all.
   //
@@ -195,13 +245,13 @@ export default function OrganizedSessionList({
   const entries = useMemo(
     () =>
       buildSidebarEntries({
-        roots,
+        roots: unfiledRoots,
         recents,
         masteryTopics,
         readingCollections,
         manualOrder,
       }),
-    [recents, manualOrder, masteryTopics, readingCollections, roots],
+    [recents, manualOrder, masteryTopics, readingCollections, unfiledRoots],
   );
 
   const entryIds = useMemo(() => entries.map((entry) => entry.id), [entries]);
@@ -226,7 +276,6 @@ export default function OrganizedSessionList({
   useEffect(() => {
     const stored = new Set(readCollapsedGroups());
     collapsedRef.current = stored;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCollapsedGroups(stored);
   }, []);
 
@@ -237,6 +286,221 @@ export default function OrganizedSessionList({
     collapsedRef.current = next;
     setCollapsedGroups(next);
     writeCollapsedGroups([...next]);
+  };
+
+  // Folder collapse state, persisted separately from the entry groups.
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(
+    new Set(),
+  );
+  const collapsedFoldersRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const stored = new Set(readFolderCollapsed());
+    collapsedFoldersRef.current = stored;
+    setCollapsedFolders(stored);
+  }, []);
+  const toggleFolder = (folderId: string) => {
+    const next = new Set(collapsedFoldersRef.current);
+    if (next.has(folderId)) next.delete(folderId);
+    else next.add(folderId);
+    collapsedFoldersRef.current = next;
+    setCollapsedFolders(next);
+    writeFolderCollapsed([...next]);
+  };
+
+  const refreshAfterFolderWrite = () => {
+    void refreshFolders();
+    notifySessionsChanged();
+  };
+
+  const renameFolderById = (folder: SessionFolder) => {
+    const name = window.prompt(t("Group name"), folder.name)?.trim();
+    if (!name || name === folder.name) return;
+    renameSessionFolder(folder.id, name)
+      .then(refreshAfterFolderWrite)
+      .catch((err) =>
+        notify(err instanceof Error ? err.message : String(err), { tone: "error" }),
+      );
+  };
+
+  const deleteFolderById = (folder: SessionFolder) => {
+    if (!window.confirm(t("Delete this group? Its conversations stay, ungrouped."))) return;
+    deleteSessionFolder(folder.id)
+      .then(refreshAfterFolderWrite)
+      .catch((err) =>
+        notify(err instanceof Error ? err.message : String(err), { tone: "error" }),
+      );
+  };
+
+  const addSecondaryFolder = (parent: SessionFolder) => {
+    const name = window.prompt(t("Group name"))?.trim();
+    if (!name) return;
+    createSessionFolder(name, parent.id)
+      .then(refreshAfterFolderWrite)
+      .catch((err) =>
+        notify(err instanceof Error ? err.message : String(err), { tone: "error" }),
+      );
+  };
+
+  const createPrimaryFolder = () => {
+    const name = window.prompt(t("Group name"))?.trim();
+    if (!name) return;
+    createSessionFolder(name)
+      .then(refreshAfterFolderWrite)
+      .catch((err) =>
+        notify(err instanceof Error ? err.message : String(err), { tone: "error" }),
+      );
+  };
+
+  const openFolderMenu = (
+    folderId: string,
+    anchor: HTMLElement,
+  ) => {
+    const key = `folder:${folderId}`;
+    if (openMenuId === key) {
+      setOpenMenuId(null);
+      setMenuPosition(null);
+      return;
+    }
+    menuAnchorRef.current = anchor;
+    setMenuPosition(
+      placeMenu(anchor.getBoundingClientRect(), SESSION_MENU_WIDTH),
+    );
+    setOpenMenuId(key);
+  };
+
+  const renderFolderHeading = (folder: SessionFolder, depth: number) => {
+    const collapsed = collapsedFolders.has(folder.id);
+    const menuKey = `folder:${folder.id}`;
+    const menuOpen = openMenuId === menuKey;
+    const isPrimary = folder.parent_id === null;
+    return (
+      <div className="relative" key={folder.id}>
+        <div className="group/folder flex min-w-0 items-center gap-1.5 rounded-lg py-1 pl-1.5 pr-1 text-left text-[12.5px] font-medium text-[var(--foreground)] transition-colors hover:bg-background/40">
+          <button
+            type="button"
+            data-no-drag
+            onClick={() => toggleFolder(folder.id)}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? t("Expand group") : t("Collapse group")}
+            className="rounded p-0.5 hover:bg-[var(--muted)]"
+          >
+            <ChevronDown
+              size={11}
+              strokeWidth={2}
+              className={`opacity-50 transition-transform ${collapsed ? "-rotate-90" : ""}`}
+            />
+          </button>
+          <Folder size={12} strokeWidth={1.7} className="shrink-0 opacity-60" />
+          <span className="min-w-0 truncate">{folder.name}</span>
+          <span className="shrink-0 text-[10.5px] tabular-nums opacity-50">
+            {folder.session_count}
+          </span>
+          <span className="flex-1" />
+          <button
+            type="button"
+            data-no-drag
+            onClick={(event) => {
+              event.stopPropagation();
+              openFolderMenu(folder.id, event.currentTarget);
+            }}
+            className={`rounded p-1 hover:bg-[var(--muted)] ${
+              menuOpen
+                ? "opacity-100"
+                : "opacity-0 group-hover/folder:opacity-100 focus:opacity-100"
+            }`}
+            aria-label={t("Group actions")}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+          >
+            <MoreHorizontal size={13} />
+          </button>
+        </div>
+
+        {menuOpen && menuPosition && typeof document !== "undefined"
+          ? createPortal(
+              <div
+                ref={menuRootRef}
+                role="menu"
+                style={{
+                  left: menuPosition.left,
+                  top: menuPosition.top,
+                  maxHeight: menuPosition.maxHeight,
+                  transform: menuPosition.openUpward
+                    ? "translateY(-100%)"
+                    : undefined,
+                  transformOrigin: menuPosition.openUpward ? "bottom" : "top",
+                }}
+                className={SESSION_MENU_SURFACE}
+              >
+                <SessionMenuItem
+                  icon={Pencil}
+                  label={t("Rename group")}
+                  onClick={act(() => renameFolderById(folder))}
+                />
+                {isPrimary ? (
+                  <SessionMenuItem
+                    icon={Plus}
+                    label={t("New subgroup")}
+                    onClick={act(() => addSecondaryFolder(folder))}
+                  />
+                ) : null}
+                <SessionMenuDivider />
+                <SessionMenuItem
+                  icon={Trash2}
+                  label={t("Delete group")}
+                  danger
+                  onClick={act(() => deleteFolderById(folder))}
+                />
+              </div>,
+              document.body,
+            )
+          : null}
+
+        {collapsed ? null : (
+          <div
+            className={
+              depth === 0
+                ? "ml-1.5 border-l border-[var(--border)]/40 pl-1"
+                : "ml-4 border-l border-[var(--border)]/40 pl-1"
+            }
+          >
+            {(sessionsByFolder.get(folder.id) ?? []).map((session) =>
+              renderRow(session),
+            )}
+            {depth === 0
+              ? (folderTree.childrenByFolder.get(folder.id) ?? []).map(
+                  (child) => renderFolderHeading(child, depth + 1),
+                )
+              : null}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const act = (run: () => void) => () => {
+    setOpenMenuId(null);
+    setMenuPosition(null);
+    run();
+  };
+
+  const renderFolderSection = () => {
+    if (!foldersSupported || folderTree.primaries.length === 0) return null;
+    return (
+      <div className="mb-2 border-b border-[var(--border)]/40 pb-2">
+        {folderTree.primaries.map((primary) =>
+          renderFolderHeading(primary, 0),
+        )}
+        <button
+          type="button"
+          className="mt-1 flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] text-[var(--muted-foreground)] transition-colors hover:bg-background/40 hover:text-[var(--foreground)]"
+          onClick={createPrimaryFolder}
+        >
+          <Plus size={11} />
+          {t("New group")}
+        </button>
+      </div>
+    );
   };
 
   useEffect(() => {
@@ -292,7 +556,10 @@ export default function OrganizedSessionList({
     });
   };
 
-  if (entries.length === 0) {
+  if (
+    entries.length === 0 &&
+    !(foldersSupported && folderTree.primaries.length > 0)
+  ) {
     return (
       <div className="px-3 py-2 text-[11px] text-[var(--muted-foreground)]/65">
         {emptyLabel ?? t("No conversations yet")}
@@ -700,6 +967,7 @@ export default function OrganizedSessionList({
   return (
     <div className="py-0.5">
       {workspaceMoveError && <p role="alert" className="px-2 py-1 text-xs text-[var(--destructive)]">{workspaceMoveError}</p>}
+      {renderFolderSection()}
       {entries.map((entry) =>
         entry.kind === "group"
           ? renderGroup(entry)

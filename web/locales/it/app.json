@@ -7066,5 +7066,14 @@
   "{{count}} left_many": "{{count}} rimanenti",
   "{{count}} items_many": "Elementi {{count}}",
   "WeRead": "WeRead",
-  "WeChat Reading highlights and quoted passages.": "Evidenziazioni e passaggi citati da WeChat Reading."
+  "WeChat Reading highlights and quoted passages.": "Evidenziazioni e passaggi citati da WeChat Reading.",
+  "Move to group": "Move to group",
+  "No group": "No group",
+  "New group…": "New group…",
+  "New subgroup": "New subgroup",
+  "Rename group": "Rename group",
+  "Delete this group? Its conversations stay, ungrouped.": "Delete this group? Its conversations stay, ungrouped.",
+  "Group actions": "Group actions",
+  "Expand group": "Expand group",
+  "Collapse group": "Collapse group"
 }

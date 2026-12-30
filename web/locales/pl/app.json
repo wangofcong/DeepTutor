@@ -7084,5 +7084,14 @@
   "{{count}} videos_few": "{{count}} filmy",
   "{{count}} videos_many": "{{count}} filmów",
   "{{count}} resources selected_few": "Wybrano {{count}} zasoby",
-  "{{count}} resources selected_many": "Wybrano {{count}} zasobów"
+  "{{count}} resources selected_many": "Wybrano {{count}} zasobów",
+  "Move to group": "Move to group",
+  "No group": "No group",
+  "New group…": "New group…",
+  "New subgroup": "New subgroup",
+  "Rename group": "Rename group",
+  "Delete this group? Its conversations stay, ungrouped.": "Delete this group? Its conversations stay, ungrouped.",
+  "Group actions": "Group actions",
+  "Expand group": "Expand group",
+  "Collapse group": "Collapse group"
 }

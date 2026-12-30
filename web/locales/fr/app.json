@@ -7066,5 +7066,14 @@
   "{{count}} videos_many": "{{count}} vidéos",
   "{{count}} subpages_many": "{{count}} sous-pages",
   "{{count}} left_many": "{{count}} restants",
-  "{{count}} items_many": "{{count}} éléments"
+  "{{count}} items_many": "{{count}} éléments",
+  "Move to group": "Déplacer vers le groupe",
+  "No group": "Aucun groupe",
+  "New group…": "Nouveau groupe…",
+  "New subgroup": "Nouveau sous-groupe",
+  "Rename group": "Renommer le groupe",
+  "Delete this group? Its conversations stay, ungrouped.": "Supprimer ce groupe ? Les conversations restent, sans groupe.",
+  "Group actions": "Actions du groupe",
+  "Expand group": "Déplier le groupe",
+  "Collapse group": "Replier le groupe"
 }

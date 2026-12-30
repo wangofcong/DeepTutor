@@ -167,6 +167,8 @@ export interface SessionSummary {
     "idle" | "running" | "completed" | "failed" | "cancelled" | "rejected";
   active_turn_id?: string;
   preferences?: SessionPreferences;
+  /** Two-level sidebar grouping (primary → secondary); null = unfiled. */
+  folder_id?: string | null;
 }
 
 export interface SessionSearchResult extends SessionSummary {
@@ -463,6 +465,89 @@ export async function updateSessionOrganization(
   invalidateClientCache("sessions:");
   notifySessionsChanged();
   return data.session;
+}
+
+// ── Session folders (two-level sidebar grouping) ─────────────────────────
+
+export interface SessionFolder {
+  id: string;
+  name: string;
+  /** Primary group when null; a secondary group's parent id otherwise. */
+  parent_id: string | null;
+  position: number;
+  created_at: number;
+  session_count: number;
+}
+
+async function folderRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await apiFetch(apiUrl(path), init);
+  return await expectJson<T>(response);
+}
+
+export async function listSessionFolders(): Promise<SessionFolder[]> {
+  const data = await folderRequest<{ folders: SessionFolder[] }>(
+    "/api/sessions/folders",
+  );
+  return data.folders;
+}
+
+export async function createSessionFolder(
+  name: string,
+  parentId?: string | null,
+): Promise<SessionFolder> {
+  return await folderRequest<SessionFolder>("/api/sessions/folders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, parent_id: parentId ?? null }),
+  });
+}
+
+export async function renameSessionFolder(
+  folderId: string,
+  name: string,
+): Promise<void> {
+  await folderRequest(`/api/sessions/folders/${folderId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function moveSessionFolder(
+  folderId: string,
+  parentId: string | null,
+): Promise<void> {
+  await folderRequest(`/api/sessions/folders/${folderId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ parent_id: parentId }),
+  });
+}
+
+export async function deleteSessionFolder(folderId: string): Promise<void> {
+  await folderRequest(`/api/sessions/folders/${folderId}`, { method: "DELETE" });
+}
+
+export async function reorderSessionFolders(orderedIds: string[]): Promise<void> {
+  await folderRequest("/api/sessions/folders/reorder", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ordered_ids: orderedIds }),
+  });
+}
+
+/** File a conversation under a folder; null unfiles it. */
+export async function setSessionFolder(
+  sessionId: string,
+  folderId: string | null,
+): Promise<void> {
+  await folderRequest(`/api/sessions/${sessionId}/folder`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ folder_id: folderId }),
+  });
+  invalidateClientCache("sessions:");
+  notifySessionsChanged();
 }
 
 /** A conversation's title, status and preferences — no transcript. */

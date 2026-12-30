@@ -1,5 +1,5 @@
 {
-  "fingerprint": "34f82bf8eb9a6949daccc4e080643027f375ac47ea224cce379dcdf581ca8405",
+  "fingerprint": "99d1b6fdb9bb636d01856e1241aa49dff9d75777615ebbea0396759443bb3847",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3541,6 +3541,54 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/folders",
+        "name": "list_session_folders",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/folders",
+        "name": "create_session_folder",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/folders/{folder_id}",
+        "name": "update_session_folder",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/folders/{folder_id}",
+        "name": "delete_session_folder",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/folders/reorder",
+        "name": "reorder_session_folders",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{session_id}/folder",
+        "name": "assign_session_folder",
+        "kind": "http",
+        "methods": [
+          "PATCH"
         ]
       },
       {

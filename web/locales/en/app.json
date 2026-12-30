@@ -7048,5 +7048,14 @@
   "This browser cannot receive push notifications. iOS Safari requires the app to be added to the home screen first.": "This browser cannot receive push notifications. iOS Safari requires the app to be added to the home screen first.",
   "Notification permission was denied. Re-enable it in the browser's site settings first.": "Notification permission was denied. Re-enable it in the browser's site settings first.",
   "The notification service could not be reached. Is the backend running?": "The notification service could not be reached. Is the backend running?",
-  "Could not enable push notifications in this browser.": "Could not enable push notifications in this browser."
+  "Could not enable push notifications in this browser.": "Could not enable push notifications in this browser.",
+  "Move to group": "Move to group",
+  "No group": "No group",
+  "New group…": "New group…",
+  "New subgroup": "New subgroup",
+  "Rename group": "Rename group",
+  "Delete this group? Its conversations stay, ungrouped.": "Delete this group? Its conversations stay, ungrouped.",
+  "Group actions": "Group actions",
+  "Expand group": "Expand group",
+  "Collapse group": "Collapse group"
 }

@@ -804,5 +804,17 @@
   "Generating…": "생성 중…",
   "Paired devices": "페어링된 기기",
   "Revoked": "취소됨",
-  "Revoke": "취소"
+  "Revoke": "취소",
+  "Move to group": "Move to group",
+  "No group": "No group",
+  "New group…": "New group…",
+  "New group": "New group",
+  "New subgroup": "New subgroup",
+  "Group name": "Group name",
+  "Rename group": "Rename group",
+  "Delete group": "Delete group",
+  "Delete this group? Its conversations stay, ungrouped.": "Delete this group? Its conversations stay, ungrouped.",
+  "Group actions": "Group actions",
+  "Expand group": "Expand group",
+  "Collapse group": "Collapse group"
 }

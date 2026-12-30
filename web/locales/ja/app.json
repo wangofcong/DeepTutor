@@ -7048,5 +7048,14 @@
   "This browser cannot receive push notifications. iOS Safari requires the app to be added to the home screen first.": "このブラウザーはプッシュ通知を受信できません。iOS Safari では先にアプリをホーム画面に追加する必要があります。",
   "Notification permission was denied. Re-enable it in the browser's site settings first.": "通知の権限が拒否されました。先にブラウザーのサイト設定で再度有効にしてください。",
   "The notification service could not be reached. Is the backend running?": "通知サービスに接続できません。バックエンドは起動していますか？",
-  "Could not enable push notifications in this browser.": "このブラウザーではプッシュ通知を有効にできませんでした。"
+  "Could not enable push notifications in this browser.": "このブラウザーではプッシュ通知を有効にできませんでした。",
+  "Move to group": "グループへ移動",
+  "No group": "グループなし",
+  "New group…": "新規グループ…",
+  "New subgroup": "サブグループを作成",
+  "Rename group": "グループ名を変更",
+  "Delete this group? Its conversations stay, ungrouped.": "このグループを削除しますか?会話はグループ解除されて残ります。",
+  "Group actions": "グループ操作",
+  "Expand group": "グループを展開",
+  "Collapse group": "グループを折りたたむ"
 }

@@ -306,6 +306,102 @@ async def search_sessions(
     }
 
 
+# ── Session folders (two-level: primary → secondary groups) ─────────────
+# Declared before the /{session_id} catch-all routes below.
+
+
+class FolderCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    parent_id: str | None = Field(default=None, description="secondary group's primary group")
+
+
+class FolderUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    parent_id: str | None = None
+    # parent_id is only applied when the client sends it explicitly
+    # (null = move to root); name=None alone is a pure rename request.
+
+
+class FolderReorderRequest(BaseModel):
+    ordered_ids: list[str] = Field(min_length=1, max_length=200)
+
+
+class SessionFolderAssignRequest(BaseModel):
+    folder_id: str | None = Field(default=None, description="null unfiles the session")
+
+
+def _folder_store():
+    store = get_session_store()
+    if not hasattr(store, "create_folder"):
+        raise HTTPException(status_code=501, detail="Session folders are not supported here")
+    return store
+
+
+def _folder_error(exc: Exception) -> HTTPException:
+    message = str(exc) or "Invalid folder operation"
+    status = 404 if "not found" in message.lower() else 400
+    return HTTPException(status_code=status, detail=message)
+
+
+@router.get("/folders")
+async def list_session_folders():
+    store = _folder_store()
+    folders = await store.list_folders()
+    return {"folders": folders}
+
+
+@router.post("/folders")
+async def create_session_folder(body: FolderCreateRequest):
+    try:
+        return await _folder_store().create_folder(body.name, body.parent_id)
+    except ValueError as exc:
+        raise _folder_error(exc) from exc
+
+
+@router.patch("/folders/{folder_id}")
+async def update_session_folder(folder_id: str, body: FolderUpdateRequest):
+    store = _folder_store()
+    try:
+        if "parent_id" in body.model_fields_set:
+            moved = await store.move_folder(folder_id, body.parent_id)
+            if not moved:
+                raise HTTPException(status_code=404, detail="Folder not found")
+        if body.name is not None:
+            renamed = await store.rename_folder(folder_id, body.name)
+            if not renamed:
+                raise HTTPException(status_code=404, detail="Folder not found")
+    except ValueError as exc:
+        raise _folder_error(exc) from exc
+    return {"ok": True}
+
+
+@router.delete("/folders/{folder_id}")
+async def delete_session_folder(folder_id: str):
+    deleted = await _folder_store().delete_folder(folder_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    return {"ok": True}
+
+
+@router.post("/folders/reorder")
+async def reorder_session_folders(body: FolderReorderRequest):
+    ok = await _folder_store().reorder_folders(body.ordered_ids)
+    if not ok:
+        raise HTTPException(status_code=400, detail="No folders to reorder")
+    return {"ok": True}
+
+
+@router.patch("/{session_id}/folder")
+async def assign_session_folder(session_id: str, body: SessionFolderAssignRequest):
+    try:
+        assigned = await _folder_store().set_session_folder(session_id, body.folder_id)
+    except ValueError as exc:
+        raise _folder_error(exc) from exc
+    if not assigned:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"ok": True}
+
+
 # Cap (in characters) for a single event payload returned to the UI. RAG
 # tools can attach whole KB documents to ``tool_result``/``observation``
 # events; the frontend TraceSurface only needs a preview, and the LLM context

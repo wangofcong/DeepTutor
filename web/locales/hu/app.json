@@ -7048,5 +7048,14 @@
   "This browser cannot receive push notifications. iOS Safari requires the app to be added to the home screen first.": "Ez a böngésző nem tud push értesítéseket fogadni. Az iOS Safari először a kezdőképernyőhöz való hozzáadást igényli.",
   "Notification permission was denied. Re-enable it in the browser's site settings first.": "Az értesítési engedély meg lett tagadva. Először a böngésző webhely-beállításaiban engedélyezd újra.",
   "The notification service could not be reached. Is the backend running?": "Az értesítési szolgáltatás nem érhető el. Fut a Háttérrendszer?",
-  "Could not enable push notifications in this browser.": "A push értesítések nem engedélyezhetők ebben a böngészőben."
+  "Could not enable push notifications in this browser.": "A push értesítések nem engedélyezhetők ebben a böngészőben.",
+  "Move to group": "Move to group",
+  "No group": "No group",
+  "New group…": "New group…",
+  "New subgroup": "New subgroup",
+  "Rename group": "Rename group",
+  "Delete this group? Its conversations stay, ungrouped.": "Delete this group? Its conversations stay, ungrouped.",
+  "Group actions": "Group actions",
+  "Expand group": "Expand group",
+  "Collapse group": "Collapse group"
 }

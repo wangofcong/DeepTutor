@@ -747,6 +747,32 @@ class PocketBaseSessionStore:
             return {"sessions": [], "total": 0}
 
     @_captured_store_context
+    # ── Session folders: SQLite-only for now ─────────────────────────
+    # The PocketBase sessions collection has no folder column and there is
+    # no folders collection; every folder operation declines so the API
+    # surfaces a clear "not available on this backend" instead of silently
+    # dropping data.
+    async def list_folders(self) -> list[dict[str, Any]]:
+        return []
+
+    async def create_folder(self, name: str, parent_id: str | None = None) -> dict[str, Any]:
+        raise ValueError("session folders require the SQLite session store")
+
+    async def rename_folder(self, folder_id: str, name: str) -> bool:
+        return False
+
+    async def move_folder(self, folder_id: str, new_parent_id: str | None) -> bool:
+        return False
+
+    async def delete_folder(self, folder_id: str) -> bool:
+        return False
+
+    async def reorder_folders(self, ordered_ids: list[str]) -> bool:
+        return False
+
+    async def set_session_folder(self, session_id: str, folder_id: str | None) -> bool:
+        return False
+
     async def get_session_summaries(
         self,
         session_ids: list[str],

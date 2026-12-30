@@ -7048,5 +7048,14 @@
   "This browser cannot receive push notifications. iOS Safari requires the app to be added to the home screen first.": "Trình duyệt này không thể nhận thông báo đẩy. iOS Safari yêu cầu trước tiên thêm ứng dụng vào màn hình chính.",
   "Notification permission was denied. Re-enable it in the browser's site settings first.": "Quyền thông báo bị từ chối. Hãy bật lại trong cài đặt trang của trình duyệt trước.",
   "The notification service could not be reached. Is the backend running?": "Không kết nối được dịch vụ thông báo. Backend có đang chạy không?",
-  "Could not enable push notifications in this browser.": "Không thể bật thông báo đẩy trong trình duyệt này."
+  "Could not enable push notifications in this browser.": "Không thể bật thông báo đẩy trong trình duyệt này.",
+  "Move to group": "Move to group",
+  "No group": "No group",
+  "New group…": "New group…",
+  "New subgroup": "New subgroup",
+  "Rename group": "Rename group",
+  "Delete this group? Its conversations stay, ungrouped.": "Delete this group? Its conversations stay, ungrouped.",
+  "Group actions": "Group actions",
+  "Expand group": "Expand group",
+  "Collapse group": "Collapse group"
 }

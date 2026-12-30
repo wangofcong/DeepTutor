@@ -7048,5 +7048,14 @@
   "This browser cannot receive push notifications. iOS Safari requires the app to be added to the home screen first.": "此浏览器无法接收推送通知。iOS Safari 需先将应用添加到主屏幕。",
   "Notification permission was denied. Re-enable it in the browser's site settings first.": "通知权限已被拒绝。请先在浏览器的站点设置中重新开启。",
   "The notification service could not be reached. Is the backend running?": "无法连接通知服务,请确认后端正在运行。",
-  "Could not enable push notifications in this browser.": "无法在此浏览器中开启推送通知。"
+  "Could not enable push notifications in this browser.": "无法在此浏览器中开启推送通知。",
+  "Move to group": "移动到分组",
+  "No group": "未分组",
+  "New group…": "新建分组…",
+  "New subgroup": "新建子分组",
+  "Rename group": "重命名分组",
+  "Delete this group? Its conversations stay, ungrouped.": "删除该分组?分组内的会话会保留,变为未分组。",
+  "Group actions": "分组操作",
+  "Expand group": "展开分组",
+  "Collapse group": "折叠分组"
 }

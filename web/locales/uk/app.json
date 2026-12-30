@@ -7084,5 +7084,14 @@
   "{{count}} videos_few": "{{count}} відео",
   "{{count}} videos_many": "{{count}} відео",
   "{{count}} resources selected_few": "Вибрано {{count}} ресурси",
-  "{{count}} resources selected_many": "Вибрано {{count}} ресурсів"
+  "{{count}} resources selected_many": "Вибрано {{count}} ресурсів",
+  "Move to group": "Move to group",
+  "No group": "No group",
+  "New group…": "New group…",
+  "New subgroup": "New subgroup",
+  "Rename group": "Rename group",
+  "Delete this group? Its conversations stay, ungrouped.": "Delete this group? Its conversations stay, ungrouped.",
+  "Group actions": "Group actions",
+  "Expand group": "Expand group",
+  "Collapse group": "Collapse group"
 }

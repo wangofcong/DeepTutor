@@ -7066,5 +7066,14 @@
   "{{count}} files_many": "{{count}} arquivos",
   "{{count}} subpages_many": "{{count}} subpáginas",
   "{{count}} left_many": "{{count}} restantes",
-  "{{count}} items_many": "{{count}} itens"
+  "{{count}} items_many": "{{count}} itens",
+  "Move to group": "Move to group",
+  "No group": "No group",
+  "New group…": "New group…",
+  "New subgroup": "New subgroup",
+  "Rename group": "Rename group",
+  "Delete this group? Its conversations stay, ungrouped.": "Delete this group? Its conversations stay, ungrouped.",
+  "Group actions": "Group actions",
+  "Expand group": "Expand group",
+  "Collapse group": "Collapse group"
 }
