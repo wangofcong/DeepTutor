@@ -125,6 +125,22 @@ class TurnRepository(Protocol):
         retryable: bool = False,
     ) -> bool: ...
 
+    async def reattach_turn(
+        self,
+        turn_id: str,
+        *,
+        owner_id: str,
+        fencing_token: int,
+    ) -> bool:
+        """Bind a live turn row to a new owner lease after a takeover.
+
+        Only non-terminal rows qualify. Resets the failure fields and moves
+        ``queued`` rows back to ``running``; the fencing token advances so
+        stale-owner writes start to fail again. Returns ``False`` when the
+        row is gone or already terminal.
+        """
+        ...
+
     async def append_events(
         self,
         turn_id: str,
@@ -187,7 +203,11 @@ class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository,
 
     async def append_turn_event(self, turn_id: str, event: dict[str, Any]) -> dict[str, Any]: ...
 
-    async def get_turn_events(self, turn_id: str, after_seq: int = 0) -> list[dict[str, Any]]: ...
+    async def get_turn_events(
+        self, turn_id: str, after_seq: int = 0, limit: int | None = None
+    ) -> list[dict[str, Any]]: ...
+
+    async def get_turn_events_tail(self, turn_id: str, limit: int) -> list[dict[str, Any]]: ...
 
     async def link_turn_message(self, turn_id: str, assistant_message_id: int | str) -> bool: ...
 

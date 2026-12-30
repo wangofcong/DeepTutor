@@ -1141,11 +1141,18 @@ class TurnRequestPreparer:
                 else config.get(field, snapshot.get(snapshot_key, snapshot_config.get(field)))
             )
 
-        llm_selection = (
-            overrides.get("llm_selection")
-            if overrides.get("llm_selection") is not None
-            else snapshot.get("llmSelection") or preferences.get("llm_selection")
-        )
+        # Regenerate without replay_snapshot keeps the conversation's current
+        # model selection. Only Resend/replay restores the saved turn's model;
+        # an explicit override always wins (the web client sends the current
+        # selection on that path). A stale turn snapshot must not silently
+        # switch the retry back to an old provider after the user changed
+        # models.
+        if overrides.get("llm_selection") is not None:
+            llm_selection = overrides.get("llm_selection")
+        elif replay_snapshot:
+            llm_selection = snapshot.get("llmSelection") or preferences.get("llm_selection")
+        else:
+            llm_selection = preferences.get("llm_selection") or snapshot.get("llmSelection")
         mastery_path_id = _mastery_path_id(
             overrides.get("mastery_path_id")
             if "mastery_path_id" in overrides

@@ -38,6 +38,9 @@ class AgentLoopHost:
         self.messages = messages
         self.state = state
         self.checkpoint_boundary = checkpoint_boundary
+        # Every side-effecting call id consumed so far, for the round
+        # checkpoint — recovery maps ledger records against this list.
+        self._dispatched_call_ids: list[str] = []
         self.continued: list[str] = []
         self.result: values.LLMCallResult | None = None
         self.dispatch: DispatchOutcome | None = None
@@ -499,9 +502,56 @@ class AgentLoopHost:
             dispatch=self.dispatch,
             checkpoint_boundary=self.checkpoint_boundary,
         )
+        await self._record_round_checkpoint()
         self.override = self.pipeline._capability_final_text_override(self.context, "")
         self.override_after_tools = True
         return {"override": self.override is not None, "terminate": self.dispatch.terminate}
+
+    async def _record_round_checkpoint(self) -> None:
+        """Snapshot the loop after this round's tool side effects settled.
+
+        The next model call has not started, so this boundary is exactly
+        where a restart can pick the turn up with nothing in flight. For
+        proxied ``call_tool`` messages the model-emitted ids are already
+        preserved on the tool messages, so every consumed id is recorded.
+        """
+        from deeptutor.runtime.agentic.turn_checkpoint import (
+            context_digest,
+            record_round_checkpoint,
+        )
+
+        turn_id = str(getattr(self.context.runtime, "turn_id", "") or "")
+        if not turn_id:
+            return
+        call_ids = list(self._dispatched_call_ids)
+        for message in self.dispatch.tool_messages:
+            call_id = str(message.get("tool_call_id") or "")
+            if call_id and call_id not in call_ids:
+                call_ids.append(call_id)
+        self._dispatched_call_ids = call_ids
+        usage = None
+        try:
+            usage = self.pipeline.usage.summary()
+        except Exception:
+            usage = None
+        await record_round_checkpoint(
+            turn_id=turn_id,
+            capability=str(getattr(self.context, "active_capability", "") or ""),
+            stage=str(getattr(self.loop, "stage", "") or ""),
+            completed_rounds=self.state.rounds,
+            tool_steps=self.state.tool_steps,
+            tool_call_ids=call_ids,
+            usage=usage,
+            digest=context_digest(
+                session_id=str(getattr(self.context, "session_id", "") or ""),
+                capability=str(getattr(self.context, "active_capability", "") or ""),
+                user_message=str(getattr(self.context, "user_message", "") or ""),
+            ),
+            scheduler=getattr(self.loop, "_scheduler_engine", "python"),
+            messages=list(self.messages),
+            checkpoint_boundary=self.checkpoint_boundary,
+            turn_payload=self.context.metadata.get("turn_payload"),
+        )
 
     async def terminate(self) -> None:
         assert self.dispatch is not None

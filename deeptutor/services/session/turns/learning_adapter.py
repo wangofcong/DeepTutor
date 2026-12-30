@@ -249,33 +249,32 @@ class LearningTurnAdapter:
             trace_id=call_id,
             tool="mastery_grade",
         )
-        await self._publish_live_event(
+        await self._publish_live_events(
             execution,
-            StreamEvent(
-                type=StreamEventType.TOOL_RESULT,
-                source="mastery",
-                stage="grading",
-                content=result.content,
-                metadata={
-                    **trace_meta,
-                    "trace_kind": "tool_result",
-                    "tool_metadata": {"mastery_grade": payload},
-                },
-            ),
-        )
-        await self._publish_live_event(
-            execution,
-            StreamEvent(
-                type=StreamEventType.PROGRESS,
-                source="mastery",
-                stage="grading",
-                content="",
-                metadata={
-                    **trace_meta,
-                    "trace_kind": "call_status",
-                    "call_state": "complete",
-                },
-            ),
+            [
+                StreamEvent(
+                    type=StreamEventType.TOOL_RESULT,
+                    source="mastery",
+                    stage="grading",
+                    content=result.content,
+                    metadata={
+                        **trace_meta,
+                        "trace_kind": "tool_result",
+                        "tool_metadata": {"mastery_grade": payload},
+                    },
+                ),
+                StreamEvent(
+                    type=StreamEventType.PROGRESS,
+                    source="mastery",
+                    stage="grading",
+                    content="",
+                    metadata={
+                        **trace_meta,
+                        "trace_kind": "call_status",
+                        "call_state": "complete",
+                    },
+                ),
+            ],
         )
         return payload
 
@@ -297,35 +296,38 @@ class LearningTurnAdapter:
             if reason == "stale_card"
             else "These answers could not be submitted. Please review or retry."
         )
-        await self._publish_live_event(
+        await self._publish_live_events(
             execution,
-            StreamEvent(
-                type=StreamEventType.TOOL_RESULT,
-                source="mastery",
-                stage="grading",
-                content=message,
-                metadata={
-                    **trace,
-                    "trace_kind": "tool_result",
-                    "tool_metadata": {
-                        "mastery_answer_rejected": {
-                            "question_id": question_id,
-                            "message": message,
-                            **({"reason": reason} if reason else {}),
-                        }
+            [
+                StreamEvent(
+                    type=StreamEventType.TOOL_RESULT,
+                    source="mastery",
+                    stage="grading",
+                    content=message,
+                    metadata={
+                        **trace,
+                        "trace_kind": "tool_result",
+                        "tool_metadata": {
+                            "mastery_answer_rejected": {
+                                "question_id": question_id,
+                                "message": message,
+                                **({"reason": reason} if reason else {}),
+                            }
+                        },
                     },
-                },
-            ),
-        )
-        await self._publish_live_event(
-            execution,
-            StreamEvent(
-                type=StreamEventType.PROGRESS,
-                source="mastery",
-                stage="grading",
-                content="",
-                metadata={**trace, "trace_kind": "call_status", "call_state": "error"},
-            ),
+                ),
+                StreamEvent(
+                    type=StreamEventType.PROGRESS,
+                    source="mastery",
+                    stage="grading",
+                    content="",
+                    metadata={
+                        **trace,
+                        "trace_kind": "call_status",
+                        "call_state": "error",
+                    },
+                ),
+            ],
         )
 
     async def _skip_card_question(
@@ -393,33 +395,32 @@ class LearningTurnAdapter:
             trace_id=call_id,
             tool="mastery_skip_question",
         )
-        await self._publish_live_event(
+        await self._publish_live_events(
             execution,
-            StreamEvent(
-                type=StreamEventType.TOOL_RESULT,
-                source="mastery",
-                stage="grading",
-                content=result.content,
-                metadata={
-                    **trace_meta,
-                    "trace_kind": "tool_result",
-                    "tool_metadata": {"mastery_skip_question": payload},
-                },
-            ),
-        )
-        await self._publish_live_event(
-            execution,
-            StreamEvent(
-                type=StreamEventType.PROGRESS,
-                source="mastery",
-                stage="grading",
-                content="",
-                metadata={
-                    **trace_meta,
-                    "trace_kind": "call_status",
-                    "call_state": "complete",
-                },
-            ),
+            [
+                StreamEvent(
+                    type=StreamEventType.TOOL_RESULT,
+                    source="mastery",
+                    stage="grading",
+                    content=result.content,
+                    metadata={
+                        **trace_meta,
+                        "trace_kind": "tool_result",
+                        "tool_metadata": {"mastery_skip_question": payload},
+                    },
+                ),
+                StreamEvent(
+                    type=StreamEventType.PROGRESS,
+                    source="mastery",
+                    stage="grading",
+                    content="",
+                    metadata={
+                        **trace_meta,
+                        "trace_kind": "call_status",
+                        "call_state": "complete",
+                    },
+                ),
+            ],
         )
         return payload
 

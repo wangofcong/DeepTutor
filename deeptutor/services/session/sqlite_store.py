@@ -1779,6 +1779,41 @@ class SQLiteSessionStore:
             retryable,
         )
 
+    def _reattach_turn_sync(self, turn_id: str, owner_id: str, fencing_token: int) -> bool:
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            current = conn.execute(
+                "SELECT status FROM turns WHERE id = ?", (turn_id,)
+            ).fetchone()
+            if current is None or current["status"] not in ("queued", "running"):
+                return False
+            cur = conn.execute(
+                """
+                UPDATE turns
+                SET status = 'running', owner_id = ?, fencing_token = ?,
+                    error = '', failure_code = '', retryable = 0, finished_at = NULL,
+                    updated_at = ?, state_version = state_version + 1
+                WHERE id = ?
+                """,
+                (owner_id, max(0, int(fencing_token)), now, turn_id),
+            )
+            return cur.rowcount > 0
+
+    async def reattach_turn(
+        self,
+        turn_id: str,
+        *,
+        owner_id: str,
+        fencing_token: int,
+    ) -> bool:
+        return await self._run(
+            self._reattach_turn_sync,
+            turn_id,
+            owner_id,
+            fencing_token,
+        )
+
     async def update_turn_status(self, turn_id: str, status: str, error: str = "") -> bool:
         return await self.transition_turn(turn_id, status, error=error)
 
@@ -1911,17 +1946,21 @@ class SQLiteSessionStore:
     ) -> list[dict[str, Any]]:
         return await self.append_events(turn_id, events)
 
-    def _get_turn_events_sync(self, turn_id: str, after_seq: int = 0) -> list[dict[str, Any]]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                """
+    def _get_turn_events_sync(
+        self, turn_id: str, after_seq: int = 0, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        query = """
                 SELECT turn_id, seq, type, source, stage, content, metadata_json, timestamp
                 FROM turn_events
                 WHERE turn_id = ? AND seq > ?
                 ORDER BY seq ASC
-                """,
-                (turn_id, max(0, int(after_seq))),
-            ).fetchall()
+                """
+        params: list[Any] = [turn_id, max(0, int(after_seq))]
+        if limit is not None and int(limit) > 0:
+            query += " LIMIT ?"
+            params.append(int(limit))
+        with self._connect() as conn:
+            rows = conn.execute(query, params).fetchall()
             turn = conn.execute("SELECT session_id FROM turns WHERE id = ?", (turn_id,)).fetchone()
         session_id = turn["session_id"] if turn else ""
         return [
@@ -1939,8 +1978,28 @@ class SQLiteSessionStore:
             for row in rows
         ]
 
-    async def get_turn_events(self, turn_id: str, after_seq: int = 0) -> list[dict[str, Any]]:
-        return await self._run(self._get_turn_events_sync, turn_id, after_seq)
+    async def get_turn_events(
+        self, turn_id: str, after_seq: int = 0, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        return await self._run(self._get_turn_events_sync, turn_id, after_seq, limit)
+
+    async def get_turn_events_tail(self, turn_id: str, limit: int) -> list[dict[str, Any]]:
+        """The highest-seq ``limit`` events, ascending — reconnects only need
+        the recent screen plus the live tail, not the whole turn."""
+        if int(limit) <= 0:
+            return []
+
+        def _sync() -> list[dict[str, Any]]:
+            with self._connect() as conn:
+                seq_row = conn.execute(
+                    "SELECT MAX(seq) FROM turn_events WHERE turn_id = ?", (turn_id,)
+                ).fetchone()
+                max_seq = int(seq_row[0]) if seq_row and seq_row[0] is not None else 0
+                if max_seq <= int(limit):
+                    return self._get_turn_events_sync(turn_id, 0)
+                return self._get_turn_events_sync(turn_id, max_seq - int(limit))
+
+        return await self._run(_sync)
 
     async def get_events(self, turn_id: str, after_seq: int = 0) -> list[dict[str, Any]]:
         return await self.get_turn_events(turn_id, after_seq)

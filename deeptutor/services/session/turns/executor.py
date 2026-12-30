@@ -58,6 +58,7 @@ from .._turn_runtime_shared import (
 )
 from ..answer_attachments import answer_block, is_answer, read_answers, with_answers
 from ..quote_attachments import is_quote, quote_block, read_quotes, with_quotes
+from .coalescer import coalesce_engine_events
 from .inbox import TurnInbox
 
 if TYPE_CHECKING:
@@ -1129,11 +1130,18 @@ class TurnExecutor:
                         **mastery_topic_source_index,
                         **getattr(history_result, "history_sources", {}),
                     },
+                    # The normalized turn request, recorded verbatim into the
+                    # round checkpoint so a resumed execution can rebuild this
+                    # exact context instead of guessing at admission state.
+                    "turn_payload": payload,
                 },
             )
 
             pending_done_event: StreamEvent | None = None
-            async for event in self.turn_engine.execute(context):
+            # Merge lossy content/thinking deltas before they become
+            # publishes, journal appends, and subscriber frames; semantic
+            # events pass through untouched and flush the pending window.
+            async for event in coalesce_engine_events(self.turn_engine.execute(context)):
                 if event.type == StreamEventType.SESSION:
                     continue
                 if event.type == StreamEventType.DONE:

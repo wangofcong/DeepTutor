@@ -365,6 +365,26 @@ class TestRegenerateLastTurn:
         assert payload["mastery_session_mode"] == "study"
         assert payload["auto_route"] is False
 
+    def test_plain_regenerate_uses_current_session_model_over_stale_snapshot(
+        self, store: SQLiteSessionStore
+    ) -> None:
+        """Changing the model then hitting Regenerate must not resurrect the
+        model saved on the original turn (which may belong to a provider the
+        user has since left)."""
+        old_selection = {"profile_id": "old-profile", "model_id": "old-model"}
+        new_selection = {"profile_id": "new-profile", "model_id": "new-model"}
+        sid, _, _ = _seed_session(
+            store,
+            user_metadata={"request_snapshot": {"llmSelection": old_selection}},
+        )
+        asyncio.run(store.update_session_preferences(sid, {"llm_selection": new_selection}))
+        runtime = TurnRuntimeManager(store=store)
+        recorder = _FakeStartTurnRecorder(store)
+        with patch.object(runtime, "start_turn", new=recorder):
+            asyncio.run(runtime.regenerate_last_turn(sid))
+
+        assert recorder.calls[0]["llm_selection"] == new_selection
+
     def test_resend_overrides_saved_fields_including_empty_values(
         self, store: SQLiteSessionStore
     ) -> None:

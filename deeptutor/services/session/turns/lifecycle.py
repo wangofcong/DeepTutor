@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from collections.abc import AsyncIterator, Callable
 import contextlib
 import hashlib
@@ -227,8 +228,57 @@ class TurnLifecycle:
                 failure_code=failure_code,
                 retryable=retryable,
             ):
+                self._schedule_turn_terminal_push(execution, status)
                 return True
         return False
+
+    def _schedule_turn_terminal_push(self, execution: _TurnExecution, status: str) -> None:
+        """Web push for turns that reached a terminal state with nobody watching.
+
+        A live process-local subscriber means the client is on the stream and
+        surfaces completion itself; push covers the backgrounded tab / closed
+        page / phone-lock-screen case. Strictly fire-and-forget: a push
+        failure must never touch the terminal transition that already
+        committed, so every error is contained inside the spawned task.
+        """
+        if status not in {"completed", "failed"}:
+            return
+        if getattr(execution, "subscribers", None):
+            return
+        try:
+            task = asyncio.create_task(self._push_turn_terminal(execution, status))
+        except Exception:
+            logger.debug("Turn-terminal push could not be scheduled", exc_info=True)
+            return
+        # Contain the "task never awaited / garbage collected" noise path: the
+        # coroutine itself swallows all exceptions, so an empty callback only
+        # prevents GC warnings.
+        task.add_done_callback(lambda _t: None)
+
+    async def _push_turn_terminal(self, execution: _TurnExecution, status: str) -> None:
+        try:
+            from deeptutor.services.path_service import get_path_service
+            from deeptutor.services.push.service import notify_turn_terminal
+
+            user_data_dir = get_path_service().user_data_dir
+            session = None
+            with contextlib.suppress(Exception):
+                session = await self.store.get_session(execution.session_id)
+            label = str((session or {}).get("title") or "").strip() or "DeepTutor"
+            if status == "completed":
+                title = "✅ DeepTutor"
+            else:
+                title = "⚠️ DeepTutor"
+            body = f"{execution.capability} · {label}"
+            await notify_turn_terminal(
+                user_data_dir,
+                title=title,
+                body=body,
+                url=f"/chat/{execution.session_id}",
+                tag=f"turn:{execution.turn_id}",
+            )
+        except Exception:
+            logger.debug("Turn-terminal push skipped", exc_info=True)
 
     async def _coordinate_execution(self, execution: _TurnExecution) -> None:
         """Renew ownership and consume commands addressed to this worker."""
@@ -379,12 +429,58 @@ class TurnLifecycle:
         await queue.put(payload)
         return True
 
+    _BACKLOG_PAGE_SIZE = 500
+
+    async def _paged_backlog(
+        self, turn_id: str, after_seq: int, *, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Fetch persisted events in bounded pages instead of one query.
+
+        ``limit`` keeps only the highest-seq ``limit`` events (tail mode).
+        Stores without native paging fall back to paging here, so memory
+        stays bounded either way.
+        """
+        if limit is not None and limit <= 0:
+            return []
+        if limit is not None:
+            tail_getter = getattr(self.store, "get_turn_events_tail", None)
+            if callable(tail_getter):
+                return list(await tail_getter(turn_id, limit))
+            kept: deque[dict[str, Any]] = deque(maxlen=limit)
+            after = max(0, int(after_seq))
+            while True:
+                page = await self.store.get_turn_events(
+                    turn_id, after_seq=after, limit=self._BACKLOG_PAGE_SIZE
+                )
+                if not page:
+                    break
+                kept.extend(page)
+                after = max(int(item.get("seq") or 0) for item in page)
+                if len(page) < self._BACKLOG_PAGE_SIZE:
+                    break
+            return list(kept)
+        events: list[dict[str, Any]] = []
+        after = max(0, int(after_seq))
+        while True:
+            page = await self.store.get_turn_events(
+                turn_id, after_seq=after, limit=self._BACKLOG_PAGE_SIZE
+            )
+            if not page:
+                break
+            events.extend(page)
+            after = max(int(item.get("seq") or 0) for item in page)
+            if len(page) < self._BACKLOG_PAGE_SIZE:
+                break
+        return events
+
     async def subscribe_turn(
         self,
         turn_id: str,
         after_seq: int = 0,
+        *,
+        tail_limit: int | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
-        backlog = await self.store.get_turn_events(turn_id, after_seq=after_seq)
+        backlog = await self._paged_backlog(turn_id, after_seq, limit=tail_limit)
         last_seq = after_seq
         # Track whether we ever yielded a terminal event (DONE) — if the live
         # queue ends WITHOUT one (e.g. a transient send-side stall on
@@ -412,6 +508,7 @@ class TurnLifecycle:
         subscriber = _LiveSubscriber(queue=queue)
         execution: _TurnExecution | None = None
         live_backlog: list[dict[str, Any]] = []
+        persisted_high_seq = 0
         async with self._lock:
             execution = self._executions.get(turn_id)
             if execution is not None:
@@ -419,6 +516,19 @@ class TurnLifecycle:
                 live_backlog = [
                     item for item in execution.events if int(item.get("seq") or 0) > last_seq
                 ]
+                persisted_high_seq = execution.persisted_high_seq
+
+        # The in-memory journal only keeps the not-yet-persisted tail (memory
+        # cap). Everything published before we registered that is already
+        # durable is recovered from the store; the snapshot above covers the
+        # un-persisted remainder, and seq dedupe merges the two.
+        if execution is not None and last_seq < persisted_high_seq:
+            for item in await self.store.get_turn_events(turn_id, after_seq=last_seq):
+                seq = int(item.get("seq") or 0)
+                if seq <= last_seq:
+                    continue
+                last_seq = seq
+                yield _track(item)
 
         for item in live_backlog:
             seq = int(item.get("seq") or 0)
@@ -680,11 +790,106 @@ class TurnLifecycle:
             ),
         )
 
+    # Tool outputs above this size spill to a workspace artifact: the event
+    # keeps a preview plus a reference instead of the full text. Tool
+    # results reach the model through the tool-execution message path, and
+    # the persisted answer through CONTENT segments only — stream events are
+    # UI/replay surface, so this is presentation-layer trimming.
+    _TOOL_OUTPUT_ARTIFACT_MIN_CHARS = 16_000
+    _TOOL_OUTPUT_PREVIEW_CHARS = 2_000
+
+    async def _spill_event_artifact(
+        self,
+        execution: _TurnExecution,
+        event: StreamEvent,
+        text: str,
+        *,
+        suffix: str = ".txt",
+    ) -> str | None:
+        """Persist oversized event text under the turn's public outputs.
+
+        Returns the ``/files/outputs`` URL, or ``None`` when spilling is not
+        possible (then the caller keeps the full text — trimming must never
+        lose data outright).
+        """
+        import hashlib as _hashlib
+        from urllib.parse import quote
+
+        from deeptutor.services.path_service import get_path_service
+        from deeptutor.services.workspace.context import workspace_url
+
+        try:
+            digest = _hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:12]
+            call_id = str((event.metadata or {}).get("call_id") or "output")
+            safe_call = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in call_id)[:64]
+            relative = (
+                f"turn-artifacts/{execution.turn_id}/"
+                f"{event.type.value}-{safe_call}-{digest}{suffix}"
+            )
+            root = get_path_service().get_public_outputs_root()
+            target = (root / relative).resolve()
+            if not str(target).startswith(str(root.resolve())):
+                return None
+            await asyncio.to_thread(target.parent.mkdir, 0o755, True, True)
+            await asyncio.to_thread(target.write_text, text, "utf-8")
+            return workspace_url("/files/outputs/" + quote(relative, safe="/"))
+        except Exception:
+            logger.warning(
+                "Failed to spill large %s payload for turn %s",
+                event.type.value,
+                execution.turn_id,
+                exc_info=True,
+            )
+            return None
+
+    async def _shrink_large_event(
+        self, execution: _TurnExecution, event: StreamEvent
+    ) -> StreamEvent:
+        """Replace oversized tool output text with a preview + artifact ref.
+
+        The reference rides in ``metadata.tool_metadata.artifacts`` so the
+        existing attachment-card pipeline renders an openable card and the
+        executor dedupes/persists it like any other artifact.
+        """
+        if event.type not in {StreamEventType.TOOL_RESULT, StreamEventType.OBSERVATION}:
+            return event
+        content = event.content or ""
+        if len(content) < self._TOOL_OUTPUT_ARTIFACT_MIN_CHARS:
+            return event
+        url = await self._spill_event_artifact(execution, event, content)
+        if url is None:
+            return event
+        preview = content[: self._TOOL_OUTPUT_PREVIEW_CHARS]
+        event.content = (
+            f"{preview}\n\n[… output truncated: {len(content)} chars, "
+            f"full text stored as artifact {url} …]"
+        )
+        metadata = event.metadata if isinstance(event.metadata, dict) else {}
+        tool_metadata = metadata.get("tool_metadata")
+        if not isinstance(tool_metadata, dict):
+            tool_metadata = {}
+            metadata["tool_metadata"] = tool_metadata
+        artifacts = tool_metadata.get("artifacts")
+        if not isinstance(artifacts, list):
+            artifacts = []
+            tool_metadata["artifacts"] = artifacts
+        artifacts.append(
+            {
+                "filename": f"{event.type.value}-output.txt",
+                "url": url,
+                "mime_type": "text/plain",
+                "size_bytes": len(content),
+                "truncated_source": True,
+            }
+        )
+        return event
+
     async def _publish_live_event(
         self,
         execution: _TurnExecution,
         event: StreamEvent,
     ) -> dict[str, Any]:
+        event = await self._shrink_large_event(execution, event)
         if event.type == StreamEventType.DONE:
             from deeptutor.services.llm.metrics import current_usage
 
@@ -715,9 +920,7 @@ class TurnLifecycle:
             if current is not execution:
                 execution.events.append(payload)
             subscribers = list(current.subscribers)
-        if event.type == StreamEventType.DONE or (
-            len(execution.events) - len(execution.persisted_events) >= 25
-        ):
+        if event.type == StreamEventType.DONE or len(execution.events) >= 25:
             # Never expose DONE to a process-local subscriber before the
             # complete event prefix is durable. Redis subscribers already
             # read the same canonical payload from the shared journal.
@@ -728,6 +931,101 @@ class TurnLifecycle:
             with contextlib.suppress(asyncio.QueueFull):
                 subscriber.queue.put_nowait(payload)
         return payload
+
+    async def _publish_live_events(
+        self,
+        execution: _TurnExecution,
+        events: list[StreamEvent],
+    ) -> list[dict[str, Any]]:
+        """Batched ``_publish_live_event`` for adjacent semantic events.
+
+        One coordinator round trip (Redis: one Lua EVAL for the whole burst)
+        instead of one per event. Terminal ``DONE`` events must go through
+        :meth:`_publish_live_event` — they carry usage enrichment and force a
+        synchronous durability flush — so a batch containing one falls back
+        to the single-event path item by item.
+        """
+        if not events:
+            return []
+        if any(event.type == StreamEventType.DONE for event in events):
+            return [
+                await self._publish_live_event(execution, event) for event in events
+            ]
+        payloads: list[dict[str, Any]] = []
+        for event in events:
+            event = await self._shrink_large_event(execution, event)
+            event.session_id = execution.session_id
+            event.turn_id = execution.turn_id
+            payloads.append(event.to_dict())
+        batch_publish = (
+            getattr(self.coordinator, "publish_events", None)
+            if self.coordinator is not None
+            else None
+        )
+        if batch_publish is not None and execution.lease is not None:
+            published = list(await batch_publish(execution.turn_id, payloads))
+        else:
+            published = payloads
+        async with self._lock:
+            current = self._executions.get(execution.turn_id, execution)
+            subscribers = list(current.subscribers)
+            for payload in published:
+                seq = int(payload.get("seq") or 0)
+                if seq <= 0:
+                    seq = current.next_seq
+                    current.next_seq += 1
+                else:
+                    current.next_seq = max(current.next_seq, seq + 1)
+                payload["seq"] = seq
+                current.events.append(payload)
+                if current is not execution:
+                    execution.next_seq = max(execution.next_seq, current.next_seq)
+                    execution.events.append(payload)
+            if current is not execution:
+                execution.next_seq = max(execution.next_seq, current.next_seq)
+        if len(execution.events) >= 25:
+            await self._flush_buffered_events(execution)
+        elif execution.flush_task is None or execution.flush_task.done():
+            execution.flush_task = asyncio.create_task(self._flush_live_prefix(execution))
+        for payload in published:
+            for subscriber in subscribers:
+                with contextlib.suppress(asyncio.QueueFull):
+                    subscriber.queue.put_nowait(payload)
+        return published
+
+    @staticmethod
+    def _events_all_persisted(execution: _TurnExecution) -> bool:
+        watermark = execution.persisted_high_seq
+        return not any(
+            int(item.get("seq") or 0) > watermark for item in execution.events
+        )
+
+    async def _trim_persisted_prefix(self, execution: _TurnExecution, high_seq: int) -> None:
+        """Advance the durability watermark and drop the persisted prefix.
+
+        The in-memory journal only keeps events above the watermark; late
+        subscribers recover the trimmed prefix from the durable store.
+        """
+        high = max(execution.persisted_high_seq, int(high_seq or 0))
+        async with self._lock:
+            execution.persisted_high_seq = high
+            if execution.events:
+                execution.events[:] = [
+                    item
+                    for item in execution.events
+                    if int(item.get("seq") or 0) > high
+                ]
+            current = self._executions.get(execution.turn_id)
+            if current is not None and current is not execution:
+                current.persisted_high_seq = max(current.persisted_high_seq, high)
+                if current.events:
+                    current.events[:] = [
+                        item
+                        for item in current.events
+                        if int(item.get("seq") or 0) > high
+                    ]
+            execution.events_persisted = self._events_all_persisted(execution)
+        execution.events_flushed = True
 
     async def _flush_live_prefix(self, execution: _TurnExecution) -> None:
         """Bound the crash-loss window even when the next model/tool is quiet."""
@@ -744,7 +1042,7 @@ class TurnLifecycle:
                 logger.exception("Live event persistence failed for turn %s", execution.turn_id)
                 delay = min(delay * 2, 5.0)
                 continue
-            if len(execution.persisted_events) == len(execution.events):
+            if self._events_all_persisted(execution):
                 return
             delay = 0.25
 
@@ -756,11 +1054,13 @@ class TurnLifecycle:
     async def _flush_buffered_events_once(self, execution: _TurnExecution) -> None:
         """One serialized persistence attempt for :meth:`_flush_buffered_events`."""
         async with self._lock:
-            events = list(execution.events)
-        persisted_events = list(execution.persisted_events)
-        pending = events[len(persisted_events) :]
+            pending = [
+                item
+                for item in execution.events
+                if int(item.get("seq") or 0) > execution.persisted_high_seq
+            ]
         if not pending:
-            execution.events_persisted = len(persisted_events) == len(events)
+            execution.events_persisted = self._events_all_persisted(execution)
             execution.events_flushed = True
             return
 
@@ -776,7 +1076,8 @@ class TurnLifecycle:
                 )
             except ValueError as exc:
                 # A turn can disappear when the session is deleted while the
-                # turn task is draining post-stream persistence.
+                # turn task is draining post-stream persistence. Those events
+                # can never persist, so retire them instead of holding them.
                 if "Turn not found:" not in str(exc):
                     raise
                 logger.warning(
@@ -784,15 +1085,20 @@ class TurnLifecycle:
                     len(pending),
                     execution.turn_id,
                 )
-                execution.persisted_events = persisted_events
+                await self._trim_persisted_prefix(
+                    execution,
+                    max(int(item.get("seq") or 0) for item in pending),
+                )
                 execution.events_persisted = True
-                execution.events_flushed = True
                 return
-            execution.persisted_events = persisted_events + list(persisted_batch)
-            execution.events_persisted = len(execution.persisted_events) == len(events)
-            execution.events_flushed = True
+            high = max(
+                int(item.get("seq") or 0)
+                for item in (persisted_batch or pending)
+            )
+            await self._trim_persisted_prefix(execution, high)
             return
 
+        high = execution.persisted_high_seq
         try:
             for index, payload in enumerate(pending):
                 try:
@@ -811,13 +1117,16 @@ class TurnLifecycle:
                         execution.turn_id,
                         payload.get("type", ""),
                     )
-                    break
-                persisted_events.append(persisted)
+                    await self._trim_persisted_prefix(
+                        execution,
+                        max(int(item.get("seq") or 0) for item in pending),
+                    )
+                    execution.events_persisted = True
+                    return
+                high = max(high, int(persisted.get("seq") or int(payload.get("seq") or 0)))
         except Exception:
-            # Cache a committed prefix so retries continue after it instead of
-            # duplicating already persisted events on non-batching backends.
-            execution.persisted_events = persisted_events
+            # Cache the committed watermark so retries continue after it instead
+            # of duplicating already persisted events on non-batching backends.
+            await self._trim_persisted_prefix(execution, high)
             raise
-        execution.persisted_events = persisted_events
-        execution.events_persisted = len(persisted_events) == len(events)
-        execution.events_flushed = True
+        await self._trim_persisted_prefix(execution, high)

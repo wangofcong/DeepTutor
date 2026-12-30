@@ -345,6 +345,39 @@ async def test_running_turn_flushes_visible_prefix_without_waiting_for_more_even
 
 
 @pytest.mark.asyncio
+async def test_subscribe_turn_tail_limit_trims_the_durable_backlog(tmp_path):
+    """The WS router forwards tail_limit; the app service must accept it.
+
+    Regresses the ``TypeError: unexpected keyword argument 'tail_limit'`` that
+    left reattaching viewers without any events (spinner forever).
+    """
+    store = SQLiteSessionStore(tmp_path / "turns.db")
+    coordinator = MemoryCoordinator()
+    service, _ = _service(store, coordinator, "worker")
+    session = await store.ensure_session(None)
+    turn = await store.create_turn(session["id"], capability="chat")
+    await store.append_events(
+        turn["id"],
+        [{"type": "content", "content": f"chunk-{seq}"} for seq in range(1, 6)]
+        + [{"type": "done", "metadata": {"status": "completed"}}],
+    )
+
+    events = [
+        event async for event in service.subscribe_turn(turn["id"], after_seq=0, tail_limit=3)
+    ]
+    content = [event["content"] for event in events if event["type"] == "content"]
+    # Last 3 events are chunk-4, chunk-5 and the terminal done — the trimmed
+    # prefix (chunk-1..3) never reaches a reattaching viewer.
+    assert content == ["chunk-4", "chunk-5"]
+
+    # Without the limit the full durable backlog replays.
+    full = [event async for event in service.subscribe_turn(turn["id"], after_seq=0)]
+    assert [event["content"] for event in full if event["type"] == "content"] == [
+        f"chunk-{seq}" for seq in range(1, 6)
+    ]
+
+
+@pytest.mark.asyncio
 async def test_reconnect_after_done_keeps_the_live_post_turn_title(tmp_path):
     store = SQLiteSessionStore(tmp_path / "turns.db")
     coordinator = MemoryCoordinator()

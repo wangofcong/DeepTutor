@@ -210,3 +210,36 @@ async def test_acknowledged_turn_releases_payloads_but_live_owner_keeps_them() -
     assert await coordinator.read_commands("turn-a") == []
     assert "cancel-a" not in coordinator._command_ids
     assert await coordinator.list_expired_turn_ids() == []
+
+
+@pytest.mark.asyncio
+async def test_publish_events_batches_under_one_lock() -> None:
+    coordinator = MemoryCoordinator()
+    lease = await coordinator.acquire_turn("turn-a", "session-a", "worker")
+    assert lease is not None
+
+    published = await coordinator.publish_events(
+        "turn-a",
+        [
+            {"type": "content", "content": "a"},
+            {"type": "content", "content": "b"},
+            {"type": "tool_call", "content": "call"},
+        ],
+    )
+    assert [row["seq"] for row in published] == [1, 2, 3]
+    rows = await coordinator.read_events("turn-a")
+    assert [row["content"] for row in rows] == ["a", "b", "call"]
+
+    # Idempotent re-publish of the whole batch is a no-op; a conflicting
+    # sequence still raises.
+    assert await coordinator.publish_events(
+        "turn-a",
+        [
+            {"seq": 1, "type": "content", "content": "a"},
+            {"seq": 2, "type": "content", "content": "b"},
+        ],
+    ) == published[:2]
+    with pytest.raises(ValueError, match="conflict"):
+        await coordinator.publish_events(
+            "turn-a", [{"seq": 2, "type": "content", "content": "swap"}]
+        )

@@ -75,6 +75,8 @@ class SubscribeTurnCommand(WireModel):
     type: Literal["subscribe_turn"] = "subscribe_turn"
     turn_id: str = Field(min_length=1)
     after_seq: int = Field(default=0, ge=0)
+    # Reattaching viewers replay only the recent tail; 0 means full backlog.
+    tail_limit: int = Field(default=0, ge=0)
     protocol_version: Literal["2.0"]
 
 
@@ -89,6 +91,8 @@ class ResumeTurnCommand(WireModel):
     type: Literal["resume_from"] = "resume_from"
     turn_id: str = Field(min_length=1)
     seq: int = Field(default=0, ge=0)
+    # Same tail semantics as subscribe_turn.
+    tail_limit: int = Field(default=0, ge=0)
     protocol_version: Literal["2.0"]
 
 

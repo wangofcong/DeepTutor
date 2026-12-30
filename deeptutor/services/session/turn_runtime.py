@@ -10,6 +10,7 @@ from .turns import (
     TurnExecutor,
     TurnLifecycle,
     TurnRequestPreparer,
+    TurnResumer,
 )
 
 
@@ -27,6 +28,7 @@ class TurnRuntimeManager(
     TurnRequestPreparer,
     TurnContextAssembler,
     LearningTurnAdapter,
+    TurnResumer,
     TurnExecutor,
     TurnLifecycle,
     SessionTitleService,

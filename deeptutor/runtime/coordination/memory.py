@@ -166,25 +166,37 @@ class MemoryCoordinator:
 
     async def publish_event(self, turn_id: str, event: dict[str, Any]) -> dict[str, Any]:
         async with self._lock:
-            rows = self._events.setdefault(turn_id, [])
-            payload = dict(event)
-            seq = int(payload.get("seq") or 0)
-            if seq <= 0:
-                seq = (int(rows[-1]["seq"]) if rows else 0) + 1
-            payload["turn_id"] = payload.get("turn_id") or turn_id
-            payload["seq"] = seq
-            if rows and seq <= _seq(rows[-1]):
-                # A re-publish: rows are in seq order, so find it directly
-                # rather than scanning a long turn's whole tail every time.
-                index = bisect_left(rows, seq, key=_seq)
-                existing = rows[index] if index < len(rows) else None
-                if existing is not None and _seq(existing) == seq and existing == payload:
-                    return dict(existing)
-                raise ValueError(f"Turn event conflict: {turn_id} seq={seq}")
-            rows.append(payload)
-            self._retire_if_unleased(turn_id)
-            self._wake_event_waiters(turn_id)
-            return dict(payload)
+            return await self._publish_locked(turn_id, event)
+
+    async def publish_events(
+        self, turn_id: str, events: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Batched ``publish_event``: one lock acquisition for the whole burst."""
+        if not events:
+            return []
+        async with self._lock:
+            return [await self._publish_locked(turn_id, event) for event in events]
+
+    async def _publish_locked(self, turn_id: str, event: dict[str, Any]) -> dict[str, Any]:
+        rows = self._events.setdefault(turn_id, [])
+        payload = dict(event)
+        seq = int(payload.get("seq") or 0)
+        if seq <= 0:
+            seq = (int(rows[-1]["seq"]) if rows else 0) + 1
+        payload["turn_id"] = payload.get("turn_id") or turn_id
+        payload["seq"] = seq
+        if rows and seq <= _seq(rows[-1]):
+            # A re-publish: rows are in seq order, so find it directly
+            # rather than scanning a long turn's whole tail every time.
+            index = bisect_left(rows, seq, key=_seq)
+            existing = rows[index] if index < len(rows) else None
+            if existing is not None and _seq(existing) == seq and existing == payload:
+                return dict(existing)
+            raise ValueError(f"Turn event conflict: {turn_id} seq={seq}")
+        rows.append(payload)
+        self._retire_if_unleased(turn_id)
+        self._wake_event_waiters(turn_id)
+        return dict(payload)
 
     def _wake_event_waiters(self, turn_id: str) -> None:
         # Called under _lock. Futures carry notifications, never event bodies;

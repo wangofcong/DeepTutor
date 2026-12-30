@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any, Awaitable, Callable
 
 from deeptutor.services.session.protocol import TurnRepository
 
@@ -12,15 +13,25 @@ from .worker_identity import owner_process_may_be_alive
 
 logger = logging.getLogger(__name__)
 
+#: Called before a lost turn is declared ``worker_lost``. Receives the turn
+#: id and its durable row; returns ``True`` when the turn was re-claimed for
+#: execution (the failed transition is then skipped). ``None`` keeps the
+#: existing fail-and-retry behavior — the takeover-resume entry point is
+#: not wired yet.
+ResumeHook = Callable[[str, dict[str, Any]], Awaitable[bool]]
+
 
 class TurnRecoveryService:
     def __init__(
         self,
         coordinator: RuntimeCoordinator,
         repository: TurnRepository,
+        *,
+        resume_hook: ResumeHook | None = None,
     ) -> None:
         self.coordinator = coordinator
         self.repository = repository
+        self.resume_hook = resume_hook
         self.backlog = 0
 
     async def recover_once(self) -> int:
@@ -89,10 +100,14 @@ class TurnRecoveryService:
             return None
         token = int(turn.get("fencing_token") or 0)
         # Preserve any events still available from an expired worker before
-        # allocating terminal sequence numbers from the durable journal.
+        # either a resume takeover or the failed transition — both paths must
+        # continue the same durable prefix, and the fencing token still reads
+        # as the expired owner's here.
         pending = await self.coordinator.read_events(turn_id)
         if pending:
             await self.repository.append_events(turn_id, pending, fencing_token=token)
+        if await self._try_resume(turn_id, turn):
+            return True
         transitioned = await self.repository.transition_turn(
             turn_id,
             TurnStatus.FAILED.value,
@@ -109,6 +124,28 @@ class TurnRecoveryService:
                 await self.coordinator.publish_event(turn_id, event)
             except Exception:
                 logger.exception("Failed to notify subscribers of recovery for turn %s", turn_id)
+        return True
+
+    async def _try_resume(self, turn_id: str, turn: dict[str, Any]) -> bool:
+        """Let the resumable-turn path take the turn over before declaring failure.
+
+        Only ``queued``/``running`` turns qualify: a ``waiting_input`` turn is
+        parked on a user answer the previous owner still owes — resuming it
+        would silently drop that question, so it keeps the failed transition.
+        The hook owns every other gate (checkpoint validity, resumable
+        capability); its failures degrade to the existing behavior.
+        """
+        if self.resume_hook is None:
+            return False
+        if turn.get("status") == TurnStatus.WAITING_INPUT.value:
+            return False
+        try:
+            resumed = bool(await self.resume_hook(turn_id, turn))
+        except Exception:
+            logger.exception("Resume hook failed for turn %s", turn_id)
+            return False
+        if not resumed:
+            return False
         return True
 
 

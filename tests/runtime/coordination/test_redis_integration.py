@@ -197,3 +197,35 @@ async def test_recovery_preserves_shared_events_and_live_owner(coordinator, tmp_
     assert [event["seq"] for event in await coordinator.read_events(lease.turn_id)] == [1, 2, 3]
     assert (await store.get_turn(lease.turn_id))["failure_code"] == "worker_lost"
     assert await recovery.recover_once() == 0
+
+
+async def test_redis_publish_events_batches_into_continuous_seqs(coordinator) -> None:
+    lease = await coordinator.acquire_turn("turn-b", "session-b", "worker-a")
+    assert lease is not None
+
+    published = await coordinator.publish_events(
+        "turn-b",
+        [
+            {"type": "content", "content": "a"},
+            {"type": "content", "content": "b"},
+            {"type": "tool_call", "content": "call", "metadata": {"items": []}},
+        ],
+    )
+    assert [row["seq"] for row in published] == [1, 2, 3]
+    rows = await coordinator.read_events("turn-b")
+    assert [row["seq"] for row in rows] == [1, 2, 3]
+    assert [row["content"] for row in rows] == ["a", "b", "call"]
+
+    # Explicit seqs keep the single-event conflict contract.
+    republished = await coordinator.publish_events(
+        "turn-b", [{**published[0], "seq": published[0]["seq"]}]
+    )
+    assert republished == [published[0]]
+    with pytest.raises(ValueError, match="conflict"):
+        await coordinator.publish_events("turn-b", [{"seq": 2, "type": "content"}])
+
+    # A batch after a single publish continues the shared sequence.
+    single = await coordinator.publish_event("turn-b", {"type": "content", "content": "d"})
+    assert single["seq"] == 4
+    tail = await coordinator.publish_events("turn-b", [{"type": "content", "content": "e"}])
+    assert tail[0]["seq"] == 5

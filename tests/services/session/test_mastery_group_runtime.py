@@ -76,6 +76,13 @@ async def test_runtime_forwards_group_map_not_display_summary(monkeypatch):
     monkeypatch.setattr("deeptutor.capabilities.mastery.tools.MasteryGradeTool.execute", grade)
     adapter = LearningTurnAdapter()
     adapter._publish_live_event = publish
+
+    async def publish_batch(execution, events):
+        for event in events:
+            await publish(execution, event)
+        return [{} for _ in events]
+
+    adapter._publish_live_events = publish_batch
     result = await adapter._grade_submitted_card_answer(
         SimpleNamespace(session_id="session", turn_id="turn"),
         path_id="path",
@@ -192,6 +199,13 @@ async def test_rejected_group_answer_emits_card_recovery_event(monkeypatch, grou
     monkeypatch.setattr("deeptutor.capabilities.mastery.tools.MasteryGradeTool.execute", grade)
     adapter = LearningTurnAdapter()
     adapter._publish_live_event = publish
+
+    async def publish_batch(execution, events):
+        for event in events:
+            await publish(execution, event)
+        return [{} for _ in events]
+
+    adapter._publish_live_events = publish_batch
     result = await adapter._grade_submitted_card_answer(
         SimpleNamespace(session_id="session", turn_id="turn"),
         path_id="path",
@@ -286,6 +300,13 @@ def replay_runtime(tmp_path, monkeypatch):
 
     adapter = LearningTurnAdapter()
     adapter._publish_live_event = publish
+
+    async def publish_batch(execution, events):
+        for event in events:
+            await publish(execution, event)
+        return [{} for _ in events]
+
+    adapter._publish_live_events = publish_batch
     return store, adapter, published
 
 

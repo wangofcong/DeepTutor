@@ -138,10 +138,14 @@ async def unified_websocket(ws: WebSocket) -> None:
         except asyncio.CancelledError:
             pass
 
-    async def subscribe_turn(turn_id: str, after_seq: int = 0) -> None:
+    async def subscribe_turn(turn_id: str, after_seq: int = 0, tail_limit: int = 0) -> None:
         async def _forward() -> None:
             try:
-                async for event in turns.subscribe_turn(turn_id, after_seq=after_seq):
+                async for event in turns.subscribe_turn(
+                    turn_id,
+                    after_seq=after_seq,
+                    tail_limit=tail_limit or None,
+                ):
                     await safe_send(event)
             except asyncio.CancelledError:
                 raise
@@ -257,7 +261,8 @@ async def unified_websocket(ws: WebSocket) -> None:
                 after_seq = int(
                     (msg.get("seq") if msg_type == "resume_from" else msg.get("after_seq")) or 0
                 )
-                await subscribe_turn(turn_id, after_seq=after_seq)
+                tail_limit = max(0, min(int(msg.get("tail_limit") or 0), 10_000))
+                await subscribe_turn(turn_id, after_seq=after_seq, tail_limit=tail_limit)
                 continue
 
             if msg_type == "subscribe_session":

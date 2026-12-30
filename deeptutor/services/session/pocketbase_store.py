@@ -1651,6 +1651,50 @@ class PocketBaseSessionStore:
         return updated
 
     @_captured_store_context
+    async def reattach_turn(
+        self,
+        turn_id: str,
+        *,
+        owner_id: str,
+        fencing_token: int,
+    ) -> bool:
+        if await self.get_turn(turn_id) is None:
+            return False
+        tid = _validate_id(turn_id, "turn_id")
+        now = time.time()
+
+        def _update():
+            records = (
+                _pb().collection("turns").get_full_list(query_params={"filter": f'turn_id="{tid}"'})
+            )
+            if not records:
+                return False
+            record = records[0]
+            if getattr(record, "status", "running") not in ("queued", "running"):
+                return False
+            _pb().collection("turns").update(
+                record.id,
+                {
+                    "status": "running",
+                    "owner_id": owner_id,
+                    "fencing_token": max(0, int(fencing_token)),
+                    "error": "",
+                    "failure_code": "",
+                    "retryable": False,
+                    "finished_at": None,
+                    "turn_updated_at": now,
+                    "state_version": int(getattr(record, "state_version", 1) or 1) + 1,
+                },
+            )
+            return True
+
+        try:
+            return await asyncio.to_thread(_update)
+        except Exception as exc:
+            logger.warning(f"reattach_turn failed: {exc}")
+            return False
+
+    @_captured_store_context
     async def update_turn_status(self, turn_id: str, status: str, error: str = "") -> bool:
         return await self.transition_turn(turn_id, status, error=error)
 
@@ -1878,7 +1922,9 @@ class PocketBaseSessionStore:
         return await asyncio.to_thread(_persist)
 
     @_captured_store_context
-    async def get_turn_events(self, turn_id: str, after_seq: int = 0) -> list[dict[str, Any]]:
+    async def get_turn_events(
+        self, turn_id: str, after_seq: int = 0, limit: int | None = None
+    ) -> list[dict[str, Any]]:
         """Retrieve persisted turn events from PocketBase (post-turn replay)."""
         turn = await self.get_turn(turn_id)
         if turn is None:
@@ -1890,11 +1936,15 @@ class PocketBaseSessionStore:
             filter_str = f'turn_id="{tid}"'
             if after_seq > 0 and not worker_lost:
                 filter_str += f" && seq > {after_seq}"
-            return (
-                _pb()
-                .collection("turn_events")
-                .get_full_list(query_params={"filter": filter_str, "sort": "seq"})
-            )
+            collection = _pb().collection("turn_events")
+            if limit is not None and int(limit) > 0:
+                # get_full_list always walks every page; a bounded fetch uses
+                # get_list so large turns do not have to be fully materialised.
+                page = collection.get_list(
+                    query_params={"filter": filter_str, "sort": "seq", "perPage": int(limit)}
+                )
+                return list(getattr(page, "items", []) or [])
+            return collection.get_full_list(query_params={"filter": filter_str, "sort": "seq"})
 
         try:
             records = await asyncio.to_thread(_get)
@@ -1941,5 +1991,49 @@ class PocketBaseSessionStore:
         return [event for event in events if event["seq"] > after_seq]
 
     @_captured_store_context
+    async def get_turn_events_tail(self, turn_id: str, limit: int) -> list[dict[str, Any]]:
+        """The highest-seq ``limit`` events, ascending, without full fetch."""
+        if int(limit) <= 0:
+            return []
+        turn = await self.get_turn(turn_id)
+        if turn is None:
+            return []
+        tid = _validate_id(turn_id, "turn_id")
+
+        def _get():
+            return (
+                _pb()
+                .collection("turn_events")
+                .get_list(
+                    query_params={
+                        "filter": f'turn_id="{tid}"',
+                        "sort": "-seq",
+                        "perPage": int(limit),
+                    }
+                )
+            )
+
+        try:
+            page = await asyncio.to_thread(_get)
+            records = list(getattr(page, "items", []) or [])
+            records.reverse()
+            return [
+                {
+                    "type": getattr(r, "type", ""),
+                    "source": getattr(r, "source", ""),
+                    "stage": getattr(r, "stage", ""),
+                    "content": getattr(r, "content", "") or "",
+                    "metadata": _json_loads(getattr(r, "metadata_json", None), {}),
+                    "session_id": getattr(r, "session_id", ""),
+                    "turn_id": tid,
+                    "seq": int(getattr(r, "seq", 0)),
+                    "timestamp": _to_float(getattr(r, "event_timestamp", None)),
+                }
+                for r in records
+            ]
+        except Exception as exc:
+            logger.warning(f"get_turn_events_tail failed: {exc}")
+            return []
+
     async def get_events(self, turn_id: str, after_seq: int = 0) -> list[dict[str, Any]]:
         return await self.get_turn_events(turn_id, after_seq)

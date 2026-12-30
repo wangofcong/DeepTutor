@@ -110,6 +110,41 @@ redis.call('EXPIRE', seq_key, retention)
 return {seq, encoded}
 """
 
+_PUBLISH_EVENTS_LUA = """
+local stream_key = KEYS[1]
+local payload_key = KEYS[2]
+local seq_key = KEYS[3]
+local count = tonumber(ARGV[1])
+local retention = tonumber(ARGV[2])
+local requested_seq = tonumber(ARGV[3])
+local base
+if requested_seq > 0 then
+  base = requested_seq
+  local top = requested_seq + count - 1
+  local current = tonumber(redis.call('GET', seq_key) or '0')
+  if top > current then redis.call('SET', seq_key, top) end
+else
+  base = redis.call('INCRBY', seq_key, count) - count + 1
+end
+local encoded = {}
+for i = 1, count do
+  local seq = base + i - 1
+  local existing = redis.call('HGET', payload_key, tostring(seq))
+  if existing then return {-1, existing} end
+  -- Same splice trick as the single-event script: no cjson round trip.
+  local payload = '{"seq":' .. tostring(seq) .. ',' .. string.sub(ARGV[3 + i], 2)
+  redis.call('HSET', payload_key, tostring(seq), payload)
+  redis.call('XADD', stream_key, '*', 'seq', tostring(seq), 'payload', payload)
+  encoded[i] = payload
+end
+redis.call('EXPIRE', stream_key, retention)
+redis.call('EXPIRE', payload_key, retention)
+redis.call('EXPIRE', seq_key, retention)
+local out = {base}
+for i = 1, count do out[i + 1] = encoded[i] end
+return out
+"""
+
 _SUBMIT_COMMAND_LUA = """
 local stream_key = KEYS[1]
 local dedupe_key = KEYS[2]
@@ -337,6 +372,45 @@ class RedisCoordinator:
             if candidate != persisted:
                 raise ValueError(f"Turn event conflict: {turn_id} seq={requested_seq}")
         return persisted
+
+    async def publish_events(
+        self, turn_id: str, events: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Batched publication: one Lua round trip allocates N seqs and
+        appends N stream entries. Events carrying an explicit ``seq`` fall
+        back to the single-event path so its conflict semantics are kept."""
+        if not events:
+            return []
+        if any(int(event.get("seq") or 0) > 0 for event in events):
+            return [await self.publish_event(turn_id, event) for event in events]
+        payloads: list[dict[str, Any]] = []
+        for event in events:
+            payload = dict(event)
+            payload.pop("seq", None)
+            payload["turn_id"] = payload.get("turn_id") or turn_id
+            payloads.append(payload)
+        raws = [
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str)
+            for payload in payloads
+        ]
+        try:
+            result = await self.client.eval(
+                _PUBLISH_EVENTS_LUA,
+                3,
+                self._key("events", turn_id),
+                self._key("event_payloads", turn_id),
+                self._key("event_seq", turn_id),
+                len(raws),
+                self.stream_retention_seconds,
+                0,
+                *raws,
+            )
+        except Exception as exc:
+            raise CoordinationUnavailableError("Redis event publication failed") from exc
+        base = int(result[0])
+        if base == -1:
+            raise ValueError(f"Turn event conflict: {turn_id}")
+        return [json.loads(_decode(encoded)) for encoded in result[1:]]
 
     async def read_events(self, turn_id: str, after_seq: int = 0) -> list[dict[str, Any]]:
         try:

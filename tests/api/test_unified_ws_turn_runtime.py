@@ -1030,14 +1030,24 @@ async def test_regenerate_reuses_snapshot_or_override_llm_selection(tmp_path) ->
         },
     )
 
+    # Plain regenerate keeps the conversation's current model selection
+    # (session preferences); a stale turn snapshot must not silently
+    # switch the retry back to an old provider.
     await runtime.regenerate_last_turn(session["id"])
+    assert captured_payloads[-1]["llm_selection"] == {
+        "profile_id": "p-default",
+        "model_id": "m-default",
+    }
+
+    # Resend/replay restores the saved turn's model selection.
+    await runtime.regenerate_last_turn(session["id"], overrides={"replay_snapshot": True})
+    assert captured_payloads[-1]["mastery_answer"] == {"question_id": "question-1", "text": "B"}
     assert captured_payloads[-1]["llm_selection"] == {
         "profile_id": "p-alt",
         "model_id": "m-alt",
     }
 
-    await runtime.regenerate_last_turn(session["id"], overrides={"replay_snapshot": True})
-    assert captured_payloads[-1]["mastery_answer"] == {"question_id": "question-1", "text": "B"}
+    # An explicit override always wins.
 
     await runtime.regenerate_last_turn(
         session["id"],

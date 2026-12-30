@@ -205,6 +205,8 @@ class AgentLoop:
         enabled_tools: list[str],
         tool_schemas: list[dict[str, Any]] | None,
     ) -> None:
+        # Scheduler marker, set per run; the round checkpoint records it.
+        self._scheduler_engine = "python"
         self.pipeline = pipeline
         self.context = context
         self.stream = stream
@@ -263,10 +265,13 @@ class AgentLoop:
                     engine = "typescript"  # Provider admitted to the compatibility path.
                 if engine not in {"python", "typescript"}:
                     raise ValueError("DEEPTUTOR_CHAT_ENGINE must be python or typescript")
+                checkpoint_boundary = await self._try_restore_checkpoint(messages, state)
+                if checkpoint_boundary is None:
+                    checkpoint_boundary = len(messages)
                 outcome = await self._run_loop(
                     messages=messages,
                     state=state,
-                    checkpoint_boundary=len(messages),
+                    checkpoint_boundary=checkpoint_boundary,
                     scheduler=engine,
                 )
                 if outcome.final_text and (
@@ -298,6 +303,18 @@ class AgentLoop:
                 )
         if outcome.provider_response_state is not None:
             self.context.runtime.provider_response_state = outcome.provider_response_state
+        if outcome.completed:
+            # The loop ended with an answer; the checkpoint has served its
+            # purpose. A crashed attempt must NOT clear it — recovery reads
+            # it to continue the turn instead of failing it.
+            from deeptutor.runtime.agentic.turn_checkpoint import turn_checkpoint_store
+
+            turn_id = str(getattr(self.context.runtime, "turn_id", "") or "")
+            if turn_id:
+                try:
+                    await turn_checkpoint_store().clear(turn_id)
+                except Exception:
+                    logger.debug("Failed to clear turn checkpoint", exc_info=True)
 
         if state.sources:
             await self.stream.sources(
@@ -334,6 +351,52 @@ class AgentLoop:
     def _clean(self, text: str) -> str:
         return clean_thinking_tags(text, self.pipeline.binding, self.pipeline.model).strip()
 
+    async def _try_restore_checkpoint(
+        self, messages: list[dict[str, Any]], state: AgentLoopState
+    ) -> int | None:
+        """Continue this turn from a prior attempt's round checkpoint.
+
+        Re-executing the same turn id today only happens through the resume
+        path, so a matching checkpoint is always preferred: the restored
+        conversation makes the model continue from where it stopped, and the
+        side-effect ledger keeps already-run tool calls from re-running.
+        Any gate miss (capability not resumable, digest mismatch, oversized
+        conversation) falls back to the from-scratch start.
+        """
+        from deeptutor.runtime.agentic.turn_checkpoint import load_resumable_checkpoint
+
+        turn_id = str(getattr(self.context.runtime, "turn_id", "") or "")
+        if not turn_id:
+            return None
+        capability = str(getattr(self.context, "active_capability", "") or "")
+        checkpoint = load_resumable_checkpoint(
+            turn_id,
+            capability=capability,
+            session_id=str(getattr(self.context, "session_id", "") or ""),
+            user_message=str(getattr(self.context, "user_message", "") or ""),
+        )
+        if checkpoint is None:
+            return None
+        restored = [dict(message) for message in checkpoint.messages or []]
+        if not restored:
+            return None
+        messages[:] = restored
+        state.rounds = checkpoint.completed_rounds
+        state.tool_steps = checkpoint.tool_steps
+        await self.stream.progress(
+            self.pipeline._t(
+                "notices.loop_resumed",
+                default=(
+                    "Resuming after an interruption: {rounds} completed round(s) "
+                    "were kept, continuing from there."
+                ),
+            ).format(rounds=checkpoint.completed_rounds),
+            source=self.source,
+            stage=self.stage,
+            metadata={"trace_kind": "warning", "checkpoint_rounds": checkpoint.completed_rounds},
+        )
+        return max(0, min(checkpoint.checkpoint_boundary, len(messages)))
+
     # ---- agent loop --------------------------------------------------------
 
     async def _run_loop(
@@ -346,6 +409,7 @@ class AgentLoop:
     ) -> LoopOutcome:
         from deeptutor.agents.loop.loop_host import run_loop_with_host
 
+        self._scheduler_engine = scheduler
         return await run_loop_with_host(
             self,
             messages=messages,
@@ -1170,7 +1234,9 @@ class AgentLoop:
                             ]
                         native_items = provider_fields.get("native_output_items")
                         if isinstance(native_items, list) and any(
-                            isinstance(item, dict) and item.get("type") == "reasoning"
+                            isinstance(item, dict)
+                            and item.get("type")
+                            in ("reasoning", "server_tool_use", "web_search_tool_result")
                             for item in native_items
                         ):
                             response_output_items = [

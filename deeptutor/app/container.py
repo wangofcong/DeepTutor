@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 from typing import Any
 
@@ -23,6 +24,8 @@ from deeptutor.services.config import load_integrations_settings, load_system_se
 from deeptutor.services.session import get_session_store
 from deeptutor.services.session.protocol import SessionStoreProtocol
 from deeptutor.services.session.scope import store_scope
+
+logger = logging.getLogger(__name__)
 from deeptutor.services.session.turn_runtime import TurnRuntimeManager
 
 from .service import TurnApplicationService
@@ -182,6 +185,29 @@ class ApplicationContainer:
                 finally:
                     activity.close()
 
+    def _turn_resume_hook(self, store: SessionStoreProtocol) -> Any:
+        """Recovery hook: take over a lost turn before declaring it failed.
+
+        The hook runs inside the leader's workspace recovery context, so the
+        resumed execution inherits that workspace scope. Only turns with a
+        valid round checkpoint and a resumable capability actually resume;
+        everything else declines and recovery fails the turn as before.
+        """
+
+        async def resume(turn_id: str, turn: dict[str, Any]) -> bool:
+            try:
+                runtime = self.runtime_registry.get(store)
+            except Exception:
+                logger.exception("Failed to resolve runtime for turn resume %s", turn_id)
+                return False
+            try:
+                return await runtime.resume_turn(turn_id)
+            except Exception:
+                logger.exception("Failed to resume turn %s from checkpoint", turn_id)
+                return False
+
+        return resume
+
     async def _recover_user_workspaces(self, seen: set[str]) -> None:
         from deeptutor.services.workspace import get_content_workspace_service
         from deeptutor.services.workspace.context import workspace_context
@@ -202,7 +228,11 @@ class ApplicationContainer:
                     seen.add(scope_key)
                     recovery = self._recovery_services.get(scope_key)
                     if recovery is None:
-                        recovery = TurnRecoveryService(self.coordinator, store)
+                        recovery = TurnRecoveryService(
+                            self.coordinator,
+                            store,
+                            resume_hook=self._turn_resume_hook(store),
+                        )
                         self._recovery_services[scope_key] = recovery
                     await recovery.recover_once()
             except WorkspaceError:

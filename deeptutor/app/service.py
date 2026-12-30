@@ -282,6 +282,8 @@ class TurnApplicationService:
         self,
         turn_id: str,
         after_seq: int = 0,
+        *,
+        tail_limit: int | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         store, _runtime = self._resolve()
         if await store.get_turn(turn_id) is None:
@@ -291,8 +293,13 @@ class TurnApplicationService:
         tail_possible = False
 
         # Durable replay covers a process/Redis restart. Shared-stream replay
-        # then fills the live tail owned by any worker.
-        for event in await store.get_events(turn_id, last_seq):
+        # then fills the live tail owned by any worker. A reattaching viewer
+        # only needs the recent tail, so the replayed backlog is trimmed to
+        # the highest-seq ``tail_limit`` events (#1971 follow-up).
+        backlog = await store.get_events(turn_id, last_seq)
+        if tail_limit is not None and len(backlog) > tail_limit:
+            backlog = backlog[-tail_limit:]
+        for event in backlog:
             seq = int(event.get("seq") or 0)
             if seq <= last_seq:
                 continue

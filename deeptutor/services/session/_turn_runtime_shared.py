@@ -1487,12 +1487,17 @@ class _TurnExecution:
     # but is doing no work, so another turn may take over from it.
     awaiting_user_reply: bool = False
     subscribers: list[_LiveSubscriber] = field(default_factory=list)
+    # Memory journal of NOT-yet-persisted events. The persisted prefix is
+    # trimmed after every successful flush (watermark below), and late
+    # subscribers recover it from the durable store instead.
     events: list[dict[str, Any]] = field(default_factory=list)
     next_seq: int = 1
     flush_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     flush_task: asyncio.Task[None] | None = None
     events_persisted: bool = False
-    persisted_events: list[dict[str, Any]] = field(default_factory=list)
+    # Highest event seq known durable in the store. ``events`` only ever
+    # holds seqs above this watermark once trimming is active.
+    persisted_high_seq: int = 0
     events_flushed: bool = False
     lease: TurnLease | None = None
     coordination_task: asyncio.Task[None] | None = None

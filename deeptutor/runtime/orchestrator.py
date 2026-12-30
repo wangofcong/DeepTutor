@@ -142,7 +142,10 @@ class ChatOrchestrator:
             },
         )
 
-        bus = StreamBus()
+        # Turn-scoped bus: every subscriber attaches at start, so the frame
+        # history is only needed for the recent tail. CONTENT text stays
+        # fully accumulated in the bus's content log for snapshots.
+        bus = StreamBus(max_history=2_000)
         _turn_id = str(context.metadata.get("turn_id") or "")
         if _turn_id:
             register_bus(_turn_id, bus)

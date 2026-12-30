@@ -47,6 +47,12 @@ class StreamBus:
         ] = []
         self._closed = False
         self._history: list[StreamEvent] = []
+        # ``max_history`` trims the *frame* history, so late replay and
+        # per-frame scans stay bounded. ``public_content_snapshot`` must not
+        # lose text to that trim, so published CONTENT payloads are also
+        # accumulated here (answer text only -- bounded by output limits and
+        # tiny next to metadata-heavy frames).
+        self._content_log: list[tuple[str, str, int, float, str]] = []
         self._input_listeners: list[tuple[asyncio.Queue[str], asyncio.AbstractEventLoop]] = []
         self._input_lock = Lock()
         # ``None`` keeps the full history (turn-scoped buses live and die with
@@ -85,12 +91,9 @@ class StreamBus:
         event. Sequence zero remains zero for direct callers without sequencing.
         """
         return tuple(
-            (event.seq, event.timestamp, event.content)
-            for event in self._history
-            if event.type == StreamEventType.CONTENT
-            and event.source == source
-            and event.stage == stage
-            and event.content
+            (seq, timestamp, content)
+            for logged_source, logged_stage, seq, timestamp, content in self._content_log
+            if logged_source == source and logged_stage == stage and content
         )
 
     async def emit(self, event: StreamEvent) -> None:
@@ -100,6 +103,10 @@ class StreamBus:
         if self._assign_seq:
             event.seq = self._next_seq
             self._next_seq += 1
+        if event.type == StreamEventType.CONTENT:
+            self._content_log.append(
+                (event.source, event.stage, event.seq, event.timestamp, event.content)
+            )
         self._history.append(event)
         if self._max_history is not None and len(self._history) > self._max_history:
             del self._history[: len(self._history) - self._max_history]

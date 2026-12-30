@@ -44,6 +44,10 @@ from deeptutor.runtime.agentic.tool_arg_guard import (
     unsatisfied_required_args,
 )
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
+from deeptutor.runtime.agentic.side_effect_ledger import (
+    gate_side_effect_tool,
+    settle_side_effect_tool,
+)
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.utils.json_parser import parse_json_response
 
@@ -321,6 +325,11 @@ async def dispatch_tool_calls(
             source=source,
             stage=stage,
             trace_meta=per_tool_trace_meta[tool_index],
+            turn_id=str(
+                getattr(getattr(context, "runtime", None), "turn_id", "")
+                or (context.metadata or {}).get("turn_id")
+                or ""
+            ),
             retrieve_meta=(
                 retrieve_meta_factory(
                     per_tool_trace_meta[tool_index],
@@ -834,6 +843,7 @@ async def execute_tool_call(
     stage: str,
     retrieve_meta: dict[str, Any] | None,
     trace_meta: dict[str, Any] | None = None,
+    turn_id: str = "",
     empty_tool_result_message: str = "",
     start_retrieval_message: str = "Starting retrieval",
     retrieve_label: str = "Retrieve",
@@ -935,6 +945,24 @@ async def execute_tool_call(
                 )
 
     try:
+        # Idempotency gate for side-effecting tools (exec, cron, MCP/CLI,
+        # workspace_export): a crashed-and-resumed or retried turn must not
+        # re-run a call that already took effect. Runs before any attempt —
+        # including in-process retries — so the claim exists before the first
+        # execution could half-land.
+        turn_id = str(turn_id or "")
+        replay = await gate_side_effect_tool(
+            turn_id,
+            str((trace_meta or {}).get("tool_call_id") or ""),
+            tool_name,
+        )
+        if replay is not None:
+            logger.info(
+                "Tool %s call replayed from side-effect ledger (call_id=%s)",
+                tool_name,
+                (trace_meta or {}).get("tool_call_id"),
+            )
+            return replay
         result = await _execute_with_policy()
         if status_meta is not None:
             await stream.progress(
@@ -956,7 +984,7 @@ async def execute_tool_call(
                     call_state="complete" if result.success else "error",
                 ),
             )
-        return {
+        return_payload = {
             "result_text": result.content or empty_tool_result_message,
             "success": result.success,
             "sources": result.sources,
@@ -966,11 +994,26 @@ async def execute_tool_call(
             "model_message": getattr(result, "model_message", None),
             "public_result": getattr(result, "public_result", None),
         }
+        await settle_side_effect_tool(
+            turn_id,
+            str((trace_meta or {}).get("tool_call_id") or ""),
+            tool_name,
+            result_text=return_payload["result_text"],
+            success=bool(result.success),
+        )
+        return return_payload
     except Exception as exc:
         # Unknown tool names arrive here too (the registry raises KeyError), so
         # every failure mode — raise, missing tool — closes the sub-trace with a
         # terminal state instead of leaving a row that reads as completed.
         logger.error("Tool %s failed", tool_name, exc_info=True)
+        await settle_side_effect_tool(
+            turn_id,
+            str((trace_meta or {}).get("tool_call_id") or ""),
+            tool_name,
+            result_text="",
+            success=False,
+        )
         if status_meta is not None:
             # A raising tool closes its sub-trace with a terminal *progress*
             # event, not a stream ERROR. The frontend keys terminality off
