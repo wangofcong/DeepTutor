@@ -3,9 +3,15 @@ services:
     image: searxng/searxng:latest
     container_name: deeptutor-searxng
     restart: unless-stopped
-    ports:
-      # Bind to loopback only: DeepTutor runs on the same host.
-      - "127.0.0.1:8888:8080"
+    # Share the host network so the proxied Google engine can reach a local
+    # Clash Verge proxy on 127.0.0.1:7897. SearXNG itself listens on
+    # 127.0.0.1:8888 (see settings.yml).
+    network_mode: host
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        rm -f /usr/local/searxng/searx/engines/__pycache__/google.cpython-*.pyc &&
+        exec /usr/local/searxng/entrypoint.sh
     environment:
       # Generate your own before deploying:
       #   openssl rand -hex 32
@@ -13,11 +19,19 @@ services:
       # settings.yml is mounted; we mount our own, so this only needs to be a
       # valid non-empty value.
       SEARXNG_SECRET: "${SEARXNG_SECRET:?generate one with: openssl rand -hex 32}"
+      # Host networking: keep SearXNG on loopback:8888 (8080 is taken by
+      # another local service, and the image defaults to binding [::]:8080).
+      GRANIAN_HOST: "127.0.0.1"
+      GRANIAN_PORT: "8888"
     volumes:
       - ./settings.yml:/etc/searxng/settings.yml:ro
+      # Google retired its WML endpoint that SearXNG 2026.11.6 still calls
+      # (it returns 403). Override the engine with the current upstream
+      # implementation that uses regular /search plus adtest params.
+      - ./google.py:/usr/local/searxng/searx/engines/google.py:ro
       - searxng-data:/etc/searxng
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8080/healthz"]
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8888/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3

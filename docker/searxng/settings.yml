@@ -9,12 +9,22 @@ general:
 
 server:
   secret_key: "6eb1975a62f6fafa4c38dbc89bc1ddaed53c685b82686837e04f7b1dfbc429ed"
-  bind_address: "0.0.0.0"
-  port: 8080
+  # The container runs with host networking so the Google engine can reach the
+  # host's Clash Verge proxy on 127.0.0.1:7897. Bind SearXNG itself to loopback
+  # only, matching the previous 127.0.0.1:8888 port mapping.
+  bind_address: "127.0.0.1"
+  port: 8888
   limiter: false
   public_instance: false
 
 search:
+  # Without an explicit default language SearXNG sends
+  # ``Accept-Language: en-US,en;q=0.9`` and no ``setlang`` to Bing. On
+  # cn.bing.com that combination makes Bing answer with unrelated random
+  # results (e.g. a query about quant factors returning MATLAB/QQ Mail pages).
+  # A Chinese default makes bing requests carry ``setlang=zh`` and a Chinese
+  # Accept-Language, which returns relevant results for both zh and en queries.
+  default_lang: "zh-CN"
   formats:
     - html
     - json
@@ -34,8 +44,10 @@ engines:
   - name: baidu
     disabled: true
   - name: sogou
-    disabled: false
-    weight: 1.5
+    # SearXNG 2026.11.6's sogou engine crashes on its 302 anti-spider redirect
+    # (`resp.next_request` AttributeError), so every search reports it as
+    # "unexpected crash" without contributing results.
+    disabled: true
   - name: sogou wechat
     disabled: false
     weight: 1.0
@@ -213,7 +225,14 @@ engines:
   - name: goodreads
     disabled: true
   - name: google
-    disabled: true
+    disabled: false
+    weight: 2.0
+    # Google is unreachable directly from mainland networks. It is the only
+    # engine that uses the host's Clash Verge proxy (127.0.0.1:7897); all
+    # other engines stay direct (see docker-compose.yml host networking).
+    proxies:
+      http: http://127.0.0.1:7897
+      https: http://127.0.0.1:7897
   - name: google images
     disabled: true
   - name: google news
