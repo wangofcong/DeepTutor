@@ -164,6 +164,7 @@ research_step:
     - Do not call ``ask_user`` in this phase; clarifications happened earlier. Pick the most useful tool, or APPEND, or FINISH.
     - **When the "Tools available" list below is non-empty, you MUST issue at least one ``TOOL`` call to collect evidence before you FINISH.** Answering straight from training data is a protocol violation: this block exists to retrieve citable evidence.
     - If you decide the next action is search/retrieval/code, do not merely say "I will use TOOL"; actually choose ``TOOL`` and emit native tool calls.
+    - Chinese web-search queries MUST carry at least one English keyword: pure-Chinese long queries get mis-segmented by some engines (e.g. "人工智能" cut down to "人工") and return dictionary-style irrelevant results. If a tool result set is clearly unrelated to the sub-topic, retry next turn with a more specific query carrying an English keyword; never reuse the same query, and never pad ``[CIT-...]`` markers with unrelated results.
     - Once a tool result already covers the sub-topic, the next turn can be FINISH — do not run extra calls just to fill the iteration budget.
     - If the "Tools available" list is empty, you may FINISH directly, but state plainly in the body that no external evidence was retrieved and DO NOT invent ``[CIT-...]`` markers.
 

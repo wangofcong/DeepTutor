@@ -43,6 +43,7 @@ import {
 } from "@/features/chat/model/protocol";
 import { UnifiedTurnClient } from "@/features/chat/transport/UnifiedTurnClient";
 import { buildStartTurnInput } from "@/features/chat/controllers/buildStartTurnInput";
+import { currentGenerationLanguage } from "@/features/chat/model/generation-language";
 import { notifySessionsChanged } from "@/lib/session-events";
 import {
   getSession,
@@ -70,6 +71,7 @@ import {
   repairChineseEmphasis,
 } from "@/lib/markdown-display";
 import { normalizeMessageContent } from "@/lib/message-content";
+import { notifyTurnFinished } from "@/lib/turn-notify";
 import {
   buildVisiblePath,
   persistedBranchSelections,
@@ -2407,6 +2409,14 @@ export function ChatStateAdapterProvider({
           status: (status as SessionRuntimeStatus) || "completed",
           turnId: event.turn_id || null,
         });
+        // Backgrounded-tab completion signal: title flash + system
+        // notification. Both are no-ops while the tab is foregrounded.
+        const notifiedSession = stateRef.current.sessions[effectiveKey];
+        notifyTurnFinished(
+          status,
+          notifiedSession?.sessionTitle || "",
+          notifiedSession?.sessionId ? `/chat/${notifiedSession.sessionId}` : "/chat",
+        );
         pendingRegenerateRef.current.delete(effectiveKey);
         pendingResendRef.current.delete(effectiveKey);
         const runner = runnersRef.current.get(effectiveKey);
@@ -3154,10 +3164,14 @@ export function ChatStateAdapterProvider({
       const effectiveMasterySessionMode =
         exactReplay ? (replaySnapshot?.masterySessionMode ?? null) :
         replaySnapshot?.masterySessionMode ?? session.masterySessionMode;
-      const effectiveLanguage =
-        replaySnapshot?.language ??
-        session.replyLanguageOverride ??
-        readStoredResponseLanguage();
+      const {
+        language: effectiveLanguage,
+        replyLanguageOverride: currentReplyLanguageOverride,
+      } = currentGenerationLanguage(
+        session,
+        replaySnapshot,
+        readStoredResponseLanguage(),
+      );
       // Persona resolution: replay snapshot wins; then an explicit per-call
       // persona (quiz follow-up surface); then the session-level preference.
       // Always a string — "" means Default / no persona.
@@ -3261,13 +3275,17 @@ export function ChatStateAdapterProvider({
         session.answerBy && effectiveConfig?.answer_by === undefined
           ? { ...(effectiveConfig ?? {}), answer_by: session.answerBy }
           : effectiveConfig;
-      const requestSnapshot: MessageRequestSnapshot = replaySnapshot ? { ...replaySnapshot } : {
+      const requestSnapshot: MessageRequestSnapshot = replaySnapshot ? {
+        ...replaySnapshot,
+        language: effectiveLanguage,
+        replyLanguageOverride: currentReplyLanguageOverride,
+      } : {
         resourceSelection: {skills:[...effectiveResources.skills],mcp:[...effectiveResources.mcp]},
         content,
         capability: effectiveCapability,
         workspaceMode: effectiveWorkspaceMode,
         workspaceId: session.workspaceId ?? null,
-        replyLanguageOverride: session.replyLanguageOverride ?? null,
+        replyLanguageOverride: currentReplyLanguageOverride,
         enabledTools: [...effectiveTools],
         knowledgeBases: [...effectiveKnowledgeBases],
         language: effectiveLanguage,
@@ -3456,12 +3474,8 @@ export function ChatStateAdapterProvider({
         language: effectiveLanguage,
         // A draft has no session to PATCH yet. Persist its selector with the
         // first turn; existing sessions use their server-side preference.
-        ...(!session.sessionId && (exactReplay
-          ? replaySnapshot?.replyLanguageOverride
-          : session.replyLanguageOverride)
-          ? { replyLanguageOverride: exactReplay
-              ? replaySnapshot?.replyLanguageOverride
-              : session.replyLanguageOverride }
+        ...(!session.sessionId && currentReplyLanguageOverride
+          ? { replyLanguageOverride: currentReplyLanguageOverride }
           : {}),
         notebookReferences: effectiveNotebookReferences,
         historyReferences: effectiveHistoryReferences,

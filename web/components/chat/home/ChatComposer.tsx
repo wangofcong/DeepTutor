@@ -1385,7 +1385,11 @@ export default memo(function ChatComposer({
       className={`relative ${spaceMenuOpen || personaSelectorOpen ? "z-[61]" : "z-20"} mx-auto w-full shrink-0 ${
         // Docked in a pane: the pane is the frame, so the composer keeps a
         // narrow margin instead of the page's wide gutter.
-        docked ? "px-3 pb-3 pt-1" : `px-6 pb-7 ${hasMessages ? "pt-1 max-w-[960px]" : "max-w-[768px]"}`
+        docked
+          ? "px-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))] pt-1"
+          : `px-4 pb-[calc(1.75rem_+_env(safe-area-inset-bottom))] sm:px-6 ${
+              hasMessages ? "pt-1 max-w-[960px]" : "max-w-[768px]"
+            }`
       }`}
       style={{
         transition: "max-width 650ms cubic-bezier(0.16, 1, 0.3, 1)",

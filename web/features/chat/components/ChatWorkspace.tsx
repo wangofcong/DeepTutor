@@ -73,6 +73,7 @@ import {
   type MessageAttachment,
   type MessageRequestSnapshot,
 } from "@/features/chat/ChatStateAdapter";
+import { researchContinuationSnapshot } from "@/features/chat/model/research-continuation";
 import { useAppShell } from "@/context/AppShellContext";
 import {
   readStoredResponseLanguage,
@@ -2416,15 +2417,13 @@ export default function ChatWorkspace() {
         }),
         confirmed_outline: outline,
       };
-      const requestSnapshotOverride: MessageRequestSnapshot | undefined =
-        originalSnapshot
-          ? {
-              ...originalSnapshot,
-              content: _topic,
-              capability: "deep_research",
-              config,
-            }
-          : undefined;
+      const requestSnapshotOverride = researchContinuationSnapshot(
+        originalSnapshot,
+        _topic,
+        config,
+        state.llmSelection,
+        state.language,
+      );
       sendMessage(
         _topic,
         originalSnapshot?.attachments ?? [],
@@ -2444,7 +2443,13 @@ export default function ChatWorkspace() {
       );
       shouldAutoScrollRef.current = true;
     },
-    [researchConfig, sendMessage, shouldAutoScrollRef],
+    [
+      researchConfig,
+      sendMessage,
+      shouldAutoScrollRef,
+      state.language,
+      state.llmSelection,
+    ],
   );
 
   // Answering a mastery card starts the next turn rather than resuming a
@@ -2752,7 +2757,7 @@ export default function ChatWorkspace() {
             {/* 「聊天 / this conversation」 and the conversation's actions go
                 up into the page bar; without one (phones, the classic layout)
                 they stay in this row, which is then all that is left of it. */}
-            <div className="dt-chat-head mx-auto flex w-full max-w-[960px] flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-6 pt-3 pb-0">
+            <div className="dt-chat-head mx-auto flex w-full max-w-[960px] flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 sm:px-6 pt-3 pb-0">
               <PageBarSlot name="instance" className="group/title min-w-0 flex flex-1 items-center gap-2">
                 {titleInBar ? (
                   sessionTitleEditing ? (
@@ -2874,7 +2879,7 @@ export default function ChatWorkspace() {
             </div>
             <div className="flex w-full flex-1 min-h-0 flex-col">
               {sessionLoading || sessionLoadFailed ? (
-                <div className="flex w-full flex-1 min-h-0 justify-center px-6">
+                <div className="flex w-full flex-1 min-h-0 justify-center px-4 sm:px-6">
                   <div className="h-full w-full max-w-[960px]">
                     <SessionLoadingView
                       onCancel={cancelSessionLoad}
@@ -2886,17 +2891,17 @@ export default function ChatWorkspace() {
               ) : !hasMessages ? (
                 // Clipped rather than pushed under the header when a short
                 // window leaves the greeting no room.
-                <div className="flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 animate-fade-in px-6">
-                  <div className="w-full max-w-[960px] flex items-center justify-center gap-4">
+                <div className="flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 animate-fade-in px-4 sm:px-6">
+                  <div className="w-full max-w-[960px] flex items-center justify-center gap-2.5 sm:gap-4">
                     <img
                       src="/brand/black-logo.png"
                       alt="DeepTutor"
                       width={40}
                       height={40}
-                      className="h-10 w-10 select-none dark:invert"
+                      className="h-7 w-7 select-none dark:invert sm:h-10 sm:w-10"
                       draggable={false}
                     />
-                    <h1 className="font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
+                    <h1 className="font-serif text-[24px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)] sm:text-[40px]">
                       {t(welcomeGreeting)}
                     </h1>
                   </div>
@@ -2944,7 +2949,7 @@ export default function ChatWorkspace() {
                   >
                     <div
                       data-chat-column="true"
-                      className="mx-auto w-full max-w-[960px] space-y-9 px-6"
+                      className="mx-auto w-full max-w-[960px] space-y-9 px-4 sm:px-6"
                     >
                       <InlineAnswersProvider value={inlineAnswersValue}>
                         <ChatMessageList
@@ -3031,7 +3036,7 @@ export default function ChatWorkspace() {
                 <div
                   role="alert"
                   data-submission-error="true"
-                  className="mx-auto w-full max-w-[960px] px-6 pb-1"
+                  className="mx-auto w-full max-w-[960px] px-4 sm:px-6 pb-1"
                 >
                   <div className="flex w-full items-center gap-2 rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/5 px-3 py-2">
                     <AlertCircle

@@ -6,11 +6,12 @@ import {
   type MessageRequestSnapshot,
   useChatStateAdapter,
 } from "@/features/chat/ChatStateAdapter";
+import { researchContinuationSnapshot } from "@/features/chat/model/research-continuation";
 import type { OutlineItem } from "@/lib/research-types";
 
 /** Resume Deep Research after its editable outline, on any chat surface. */
 export function useResearchOutlineContinuation() {
-  const { sendMessage } = useChatStateAdapter();
+  const { sendMessage, state } = useChatStateAdapter();
   return useCallback(
     (
       outline: OutlineItem[],
@@ -22,14 +23,13 @@ export function useResearchOutlineContinuation() {
         ...(originalConfig ?? {}),
         confirmed_outline: outline,
       };
-      const requestSnapshotOverride = originalSnapshot
-        ? {
-            ...originalSnapshot,
-            content: topic,
-            capability: "deep_research",
-            config,
-          }
-        : undefined;
+      const requestSnapshotOverride = researchContinuationSnapshot(
+        originalSnapshot,
+        topic,
+        config,
+        state.llmSelection,
+        state.language,
+      );
       sendMessage(
         topic,
         originalSnapshot?.attachments ?? [],
@@ -47,6 +47,6 @@ export function useResearchOutlineContinuation() {
         originalSnapshot?.memoryReferences,
       );
     },
-    [sendMessage],
+    [sendMessage, state.language, state.llmSelection],
   );
 }
