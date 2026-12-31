@@ -5,6 +5,13 @@ Docker Compose cannot read ``data/user/settings/system.json`` directly for
 host port interpolation. This wrapper renders a tiny compose env file from the
 JSON settings and then invokes ``docker compose --env-file``. It intentionally
 does not read or migrate the project-root ``.env`` file.
+
+The data root defaults to ``./data`` inside the checkout. Deployments that
+keep the volume elsewhere (so the dev tree stays clean) set ``DEEPTUTOR_DATA_HOST``
+— either as an environment variable or in a one-line pointer file
+``.deeptutor-docker.env`` at the project root (``DEEPTUTOR_DATA_HOST=/abs/path``).
+The pointer file wins over nothing and loses to the real environment; it is
+never committed, so a checkout stays deployment-neutral.
 """
 
 from __future__ import annotations
@@ -18,13 +25,13 @@ import sys
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SETTINGS_DIR = PROJECT_ROOT / "data" / "user" / "settings"
-DOCKER_ENV_PATH = SETTINGS_DIR / "docker.env"
+POINTER_FILE = PROJECT_ROOT / ".deeptutor-docker.env"
 
 DEFAULT_BACKEND_PORT = 8001
 DEFAULT_FRONTEND_PORT = 3782
 DEFAULT_POCKETBASE_PORT = 8090
-DEFAULT_WORKSPACE_HOST = Path("data/user/workspace")
+DATA_HOST_ENV = "DEEPTUTOR_DATA_HOST"
+WORKSPACE_HOST_ENV = "DEEPTUTOR_WORKSPACE_HOST"
 
 
 def _read_json_object(path: Path) -> dict[str, Any]:
@@ -33,6 +40,26 @@ def _read_json_object(path: Path) -> dict[str, Any]:
     except Exception:
         return {}
     return loaded if isinstance(loaded, dict) else {}
+
+
+def resolve_data_host() -> Path:
+    """The host directory backing the ``/app/data`` volume.
+
+    Precedence: real environment, then the project-root pointer file, then
+    ``./data`` in the checkout. Relative pointer paths resolve against the
+    project root.
+    """
+    raw = os.environ.get(DATA_HOST_ENV, "").strip()
+    if not raw and POINTER_FILE.is_file():
+        for line in POINTER_FILE.read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == DATA_HOST_ENV:
+                raw = value.strip()
+                break
+    if not raw:
+        return PROJECT_ROOT / "data"
+    candidate = Path(raw).expanduser()
+    return candidate if candidate.is_absolute() else PROJECT_ROOT / candidate
 
 
 def _coerce_port(value: Any, default: int) -> int:
@@ -44,10 +71,14 @@ def _coerce_port(value: Any, default: int) -> int:
 
 
 def render_docker_env(
-    settings_dir: Path = SETTINGS_DIR,
-    output_path: Path = DOCKER_ENV_PATH,
+    settings_dir: Path | None = None,
+    output_path: Path | None = None,
 ) -> dict[str, str]:
     """Render compose interpolation vars from JSON settings only."""
+    if settings_dir is None:
+        settings_dir = resolve_data_host() / "user" / "settings"
+    if output_path is None:
+        output_path = settings_dir / "docker.env"
     system = _read_json_object(settings_dir / "system.json")
     integrations = _read_json_object(settings_dir / "integrations.json")
     values = {
@@ -60,6 +91,9 @@ def render_docker_env(
         "DEEPTUTOR_DOCKER_POCKETBASE_PORT": str(
             _coerce_port(integrations.get("pocketbase_port"), DEFAULT_POCKETBASE_PORT)
         ),
+        # Compose interpolates the volume sources from these; exporting them
+        # (env file + child environment) keeps ./data out of the compose file.
+        DATA_HOST_ENV: str(resolve_data_host()),
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
@@ -75,7 +109,8 @@ def _compose_command(args: list[str]) -> list[str]:
     docker = shutil.which("docker")
     if not docker:
         raise SystemExit("docker was not found on PATH")
-    return [docker, "compose", "--env-file", str(DOCKER_ENV_PATH), *args]
+    env_file = resolve_data_host() / "user" / "settings" / "docker.env"
+    return [docker, "compose", "--env-file", str(env_file), *args]
 
 
 def ensure_workspace_host(raw_path: str | None = None) -> Path:
@@ -85,10 +120,14 @@ def ensure_workspace_host(raw_path: str | None = None) -> Path:
     unprivileged app/runner unable to write it. Preparing both directories as
     the invoking user also makes the effective path explicit before startup.
     """
-    raw = str(raw_path or os.environ.get("DEEPTUTOR_WORKSPACE_HOST") or "").strip()
-    candidate = Path(raw).expanduser() if raw else DEFAULT_WORKSPACE_HOST
-    if not candidate.is_absolute():
-        candidate = PROJECT_ROOT / candidate
+    raw = str(raw_path or os.environ.get(WORKSPACE_HOST_ENV) or "").strip()
+    if raw:
+        candidate = Path(raw).expanduser()
+        candidate = candidate if candidate.is_absolute() else PROJECT_ROOT / candidate
+    else:
+        # Default follows the data host so a relocated volume keeps its
+        # workspace under the same tree.
+        candidate = resolve_data_host() / "user" / "workspace"
     candidate = candidate.resolve()
     candidate.mkdir(parents=True, exist_ok=True)
     (candidate / "outputs").mkdir(parents=True, exist_ok=True)
@@ -102,16 +141,22 @@ def main(argv: list[str] | None = None) -> int:
 
     values = render_docker_env()
     workspace_host = ensure_workspace_host()
+    # The resolved workspace path is exported so compose's
+    # ${DEEPTUTOR_WORKSPACE_HOST:-...} default (kept relative for upstream
+    # compat) never kicks in when the data host is relocated.
+    values[WORKSPACE_HOST_ENV] = str(workspace_host)
     print(
         "Docker settings: "
         f"backend={values['DEEPTUTOR_DOCKER_BACKEND_PORT']} "
         f"frontend={values['DEEPTUTOR_DOCKER_FRONTEND_PORT']} "
         f"pocketbase={values['DEEPTUTOR_DOCKER_POCKETBASE_PORT']} "
+        f"data={values[DATA_HOST_ENV]} "
         f"workspace={workspace_host}",
         file=sys.stderr,
     )
 
     env = os.environ.copy()
+    env.update({key: value for key, value in values.items() if key in (DATA_HOST_ENV, WORKSPACE_HOST_ENV)})
     # Keep Docker execution detached from host process overrides.
     for key in (
         "BACKEND_PORT",

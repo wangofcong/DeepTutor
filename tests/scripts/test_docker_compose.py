@@ -38,11 +38,12 @@ def test_render_docker_env_reads_json_only(tmp_path: Path) -> None:
 
     values = module.render_docker_env(settings_dir, output_path)
 
-    assert values == {
-        "DEEPTUTOR_DOCKER_BACKEND_PORT": "9001",
-        "DEEPTUTOR_DOCKER_FRONTEND_PORT": "4000",
-        "DEEPTUTOR_DOCKER_POCKETBASE_PORT": "19090",
-    }
+    assert values["DEEPTUTOR_DOCKER_BACKEND_PORT"] == "9001"
+    assert values["DEEPTUTOR_DOCKER_FRONTEND_PORT"] == "4000"
+    assert values["DEEPTUTOR_DOCKER_POCKETBASE_PORT"] == "19090"
+    # The data host is exported so compose interpolates the volume sources
+    # from it instead of hardcoding ./data.
+    assert values[module.DATA_HOST_ENV] == str(module.resolve_data_host())
     saved = output_path.read_text(encoding="utf-8")
     assert "\nBACKEND_PORT=" not in saved
     assert "DEEPTUTOR_DOCKER_BACKEND_PORT=9001" in saved
@@ -102,10 +103,18 @@ def _compose_service(root: Path, name: str) -> dict:
 
 def _volume_targets(root: Path, name: str) -> set[str | None]:
     volumes = _compose_service(root, name).get("volumes", [])
-    return {
-        (volume.get("target") if isinstance(volume, dict) else str(volume).split(":")[1])
-        for volume in volumes
-    }
+    targets: set[str | None] = set()
+    for volume in volumes:
+        if isinstance(volume, dict):
+            targets.add(volume.get("target"))
+            continue
+        # Collapse ${VAR:-default} interpolation first: it can contain ':'
+        # (e.g. ${DEEPTUTOR_DATA_HOST:-./data}:/app/data), which breaks a
+        # naive split. The target is the first colon-separated part that
+        # looks like an absolute container path.
+        normalized = re.sub(r"\$\{[^}]*\}", "INTERP", str(volume))
+        targets.add(next((part for part in normalized.split(":") if part.startswith("/")), None))
+    return targets
 
 
 def test_default_compose_files_do_not_reserve_codex_callback_ports() -> None:
