@@ -139,8 +139,42 @@ class WorkspaceCatalogMixin:
 
     def _registered_binding(self, row: dict[str, Any]) -> WorkspaceBinding:
         root = Path(row["path"]).expanduser().resolve()
+        if not root.is_dir() and row.get("follows_root"):
+            # The catalog stores absolute paths, so a data volume carried
+            # across deployments (bare-metal <-> container, new host) leaves
+            # built-in bindings pointing at a prefix that does not exist in
+            # the current deployment. follows_root workspaces are defined by
+            # their content, not the recorded prefix: re-anchor to the first
+            # location that actually holds the workspace directory and
+            # persist the healed path once.
+            deployment_root = self._managed_root()
+            data_volume_root = self._default_root().parent / "workspaces"
+            for base in (deployment_root, data_volume_root):
+                candidate = base / row["workspace_id"]
+                if candidate.is_dir():
+                    root = candidate.resolve()
+                    self._persist_healed_path(row["workspace_id"], row["path"], root)
+                    break
         self._assert_allowed_root(root)
         return WorkspaceBinding(row["workspace_id"], root, row["display_name"])
+
+    def _persist_healed_path(self, workspace_id: str, old_path: str, root: Path) -> None:
+        """Persist a re-anchored follows_root binding after a deployment move."""
+        with self._catalog_connection() as conn:
+            record = conn.execute(
+                "SELECT payload FROM workspaces WHERE id = ?", (workspace_id,)
+            ).fetchone()
+            if not record:
+                return
+            current = json.loads(record[0])
+            if current.get("path") != old_path:
+                return
+            current["path"] = str(root)
+            current["previous_paths"] = [*current.get("previous_paths", []), old_path]
+            conn.execute(
+                "UPDATE workspaces SET payload = ? WHERE id = ?",
+                (json.dumps(current, ensure_ascii=False), workspace_id),
+            )
 
     def registered_bindings(self) -> list[WorkspaceBinding]:
         """All non-default workspaces registered for the current owner.
